@@ -82,6 +82,7 @@ export const Dashboard = ({
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showBreakdownModal, setShowBreakdownModal] = useState(false);
+  const [breakdownTab, setBreakdownTab] = useState('schemes');
   const [selectedPayItem, setSelectedPayItem] = useState(null);
   const [receiptPayment, setReceiptPayment] = useState(null);
   const [whatsappItem, setWhatsappItem] = useState(null);
@@ -1398,14 +1399,17 @@ export const Dashboard = ({
                         : `Pool: ${formatCurrency(cards.totalInvested || 0)}`}
                     </span>
                     <span className="text-rose-500 font-bold">
-                      (-{formatCurrency(cards.totalLent || 0)} lent)
+                      (-{formatCurrency(cards.lentFromInvestment ?? cards.totalLent ?? 0)} inv lent)
                     </span>
                   </div>
                 </div>
 
                 {/* Net Overall Collected (After Expenses) with Tap for Breakdown */}
                 <div
-                  onClick={() => setShowBreakdownModal(true)}
+                  onClick={() => {
+                    setBreakdownTab('schemes');
+                    setShowBreakdownModal(true);
+                  }}
                   className="w-[84%] shrink-0 snap-center glass rounded-3xl p-4 border border-emerald-300/80 dark:border-emerald-800/60 shadow-lg bg-gradient-to-br from-emerald-500/10 via-teal-500/10 to-sky-500/10 cursor-pointer active:scale-98 transition relative overflow-hidden"
                 >
                   <div className="flex items-center justify-between">
@@ -1417,19 +1421,47 @@ export const Dashboard = ({
                     </div>
                   </div>
                   <p className="text-xl sm:text-2xl font-black text-emerald-600 tabular-nums mt-1 whitespace-nowrap">
-                    {formatCurrency(cards.netCollected !== undefined ? cards.netCollected : Math.max(0, (cards.totalCollected || 0) - (cards.totalExpenses || 0)))}
+                    {formatCurrency(cards.netHandCash !== undefined ? cards.netHandCash : (cards.netCollected !== undefined ? cards.netCollected : Math.max(0, (cards.totalCollected || 0) - (cards.totalExpenses || 0))))}
                   </p>
                   <div className="flex items-center justify-between mt-1 text-[10px]">
                     <span className="text-slate-500 dark:text-slate-400 font-bold flex items-center space-x-1">
                       <span>Click for breakdown</span>
                       <ArrowRight className="w-3 h-3 text-emerald-500" />
                     </span>
-                    {cards.totalExpenses > 0 && (
+                    {(cards.totalExpenses > 0 || cards.lentFromHandCash > 0) && (
                       <span className="text-rose-500 font-bold">
-                        (-{formatCurrency(cards.totalExpenses)} exp)
+                        (-{formatCurrency((cards.totalExpenses || 0) + (cards.lentFromHandCash || 0))} out)
                       </span>
                     )}
                   </div>
+                </div>
+
+                {/* Expenses & Fund Source Breakdown Card (Mobile Carousel) */}
+                <div
+                  onClick={() => {
+                    setBreakdownTab('expenses');
+                    setShowBreakdownModal(true);
+                  }}
+                  className="w-[84%] shrink-0 snap-center bg-white/80 backdrop-blur-[20px] rounded-3xl p-4 border border-rose-200/80 dark:border-rose-900/60 shadow-md cursor-pointer active:scale-98 transition"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-black text-rose-600 uppercase tracking-wide">
+                      {lang === 'ta' ? 'செலவு & பண ஆதாரம்' : 'Expenses & Fund Sources'}
+                    </span>
+                    <div className="w-8 h-8 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center">
+                      <TrendingUp className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <p className="text-xl font-black text-rose-600 tabular-nums mt-1 whitespace-nowrap">
+                    -{formatCurrency(cards.totalExpenses || 0)}
+                  </p>
+                  <p className="text-[10px] text-slate-500 mt-1 truncate">
+                    Inv Lent: {formatCurrency(cards.lentFromInvestment ?? cards.totalLent ?? 0)} • Cash Lent: {formatCurrency(cards.lentFromHandCash || 0)}
+                  </p>
+                  <p className="text-[10px] font-bold text-[#0878D1] mt-0.5 flex items-center space-x-1">
+                    <span>{lang === 'ta' ? 'அனைத்து செலவு விவரங்கள்' : 'Tap for all expense breakdown'}</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </p>
                 </div>
 
                 {/* 1. Total Lent */}
@@ -2136,19 +2168,24 @@ export const Dashboard = ({
                 <StatCard
                   title={lang === 'ta' ? 'கையிருப்பு வசூல்' : 'NET COLLECTIONS IN HAND'}
                   amount={
-                    cards.netCollected !== undefined
+                    cards.netHandCash !== undefined
+                      ? cards.netHandCash
+                      : cards.netCollected !== undefined
                       ? cards.netCollected
                       : Math.max(0, (cards.totalCollected || 0) - (cards.totalExpenses || 0))
                   }
                   subtitle={
-                    cards.totalExpenses > 0
-                      ? `Click for breakdown • -${formatCurrency(cards.totalExpenses)} exp`
+                    cards.totalExpenses > 0 || cards.lentFromHandCash > 0
+                      ? `Breakdown • -${formatCurrency(cards.totalExpenses || 0)} exp • -${formatCurrency(cards.lentFromHandCash || 0)} lent`
                       : 'Click for daily & scheme br...'
                   }
                   icon={Wallet}
                   gradient="from-[#18A879] to-[#0878D1]"
                   delay={0}
-                  onClick={() => setShowBreakdownModal(true)}
+                  onClick={() => {
+                    setBreakdownTab('schemes');
+                    setShowBreakdownModal(true);
+                  }}
                 />
 
                 {/* 2. TOTAL LENT */}
@@ -2175,11 +2212,14 @@ export const Dashboard = ({
                 <StatCard
                   title={lang === 'ta' ? 'மொத்த செலவுகள்' : 'TOTAL EXPENSES'}
                   amount={cards.totalExpenses || 0}
-                  subtitle="Business & office expenses"
+                  subtitle="Click for all expense breakdown"
                   icon={TrendingUp}
                   gradient="from-[#0878D1] to-[#55B8F5]"
                   delay={0.09}
-                  onClick={() => onOpenExpenses && onOpenExpenses()}
+                  onClick={() => {
+                    setBreakdownTab('expenses');
+                    setShowBreakdownModal(true);
+                  }}
                 />
 
                 {/* 5. TOTAL OUTSTANDING */}
@@ -2213,7 +2253,7 @@ export const Dashboard = ({
                   onClick={openClosedAndSettledPage}
                 />
 
-                {/* 8. PROFIT FROM SETTLED */}
+              {/* 8. PROFIT FROM SETTLED */}
                 <StatCard
                   title={lang === 'ta' ? 'முடிவடைந்த நிகர லாபம்' : 'PROFIT FROM SETTLED'}
                   amount={cards.profitFromSettled ?? cards.profitEarned}
@@ -2223,6 +2263,97 @@ export const Dashboard = ({
                   delay={0.21}
                   onClick={openClosedAndSettledPage}
                 />
+              </div>
+
+              {/* 3.5 INVESTMENT vs HAND CASH & ALL EXPENSES BREAKDOWN CARD */}
+              <div
+                onClick={() => {
+                  setBreakdownTab('expenses');
+                  setShowBreakdownModal(true);
+                }}
+                className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-[20px] rounded-3xl p-5 border border-[#D5E9FA] dark:border-slate-800 shadow-[0_8px_30px_rgba(8,120,209,0.08)] cursor-pointer hover:shadow-lg transition space-y-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#EAF5FF] dark:border-slate-800">
+                  <div className="flex items-center space-x-2.5">
+                    <div className="w-9 h-9 rounded-2xl bg-gradient-to-tr from-[#0878D1] to-[#18A879] text-white flex items-center justify-center shadow-sm">
+                      <Landmark className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm sm:text-base font-black text-[#183653] dark:text-white">
+                        {lang === 'ta' ? 'முதலீடு, கையிருப்பு & செலவு விவரங்கள்' : 'Investment vs Hand Cash & All Expenses Breakdown'}
+                      </h3>
+                      <p className="text-[11px] text-[#647C95] dark:text-slate-400">
+                        {lang === 'ta'
+                          ? 'கடன் வழங்கிய ஆதாரம் & அனைத்து செலவு பிரிவுகளின் முழு விவரம்'
+                          : 'Track loans funded from Investment vs Hand Cash and itemized business expenses'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <span className="px-3 py-1.5 rounded-xl bg-[#EAF5FF] text-[#0878D1] border border-[#D5E9FA] text-xs font-black flex items-center space-x-1.5 shrink-0">
+                    <span>{lang === 'ta' ? 'முழு செலவு விவரம் பார்க்க' : 'View Full Expense Breakdown'}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {/* Column 1: From Investment */}
+                  <div className="p-3.5 rounded-2xl bg-[#F3F9FF] dark:bg-slate-800/60 border border-[#D5E9FA] dark:border-slate-700 space-y-1.5">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-[#0878D1]">
+                      {lang === 'ta' ? 'முதலீட்டிலிருந்து கடன் (From Investment)' : 'From Investment'}
+                    </p>
+                    <p className="text-lg font-black text-[#183653] dark:text-white tabular-nums">
+                      {formatCurrency(cards.lentFromInvestment ?? cards.totalLent ?? 0)}
+                    </p>
+                    <div className="text-[11px] text-[#647C95] dark:text-slate-400 flex items-center justify-between pt-1 border-t border-[#D5E9FA]/70">
+                      <span>{cards.investmentLoansCount ?? 0} loans • Pool: {formatCurrency(cards.activeWorkingCapital || cards.totalInvested || 0)}</span>
+                      <span className="font-bold text-[#0878D1]">Bal: {formatCurrency(cards.availableInvestment || 0)}</span>
+                    </div>
+                  </div>
+
+                  {/* Column 2: From Hand Cash */}
+                  <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/50 space-y-1.5">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-[#18A879]">
+                      {lang === 'ta' ? 'கையிருப்பு பணம் கடன் (From Hand Cash)' : 'From Hand Cash'}
+                    </p>
+                    <p className="text-lg font-black text-[#183653] dark:text-white tabular-nums">
+                      {formatCurrency(cards.lentFromHandCash || 0)}
+                    </p>
+                    <div className="text-[11px] text-[#647C95] dark:text-slate-400 flex items-center justify-between pt-1 border-t border-emerald-200/70">
+                      <span>{cards.handCashLoansCount || 0} loans • Collected: {formatCurrency(cards.totalCollected || 0)}</span>
+                      <span className="font-bold text-[#18A879]">Net Cash: {formatCurrency(cards.netHandCash ?? cards.netCollected ?? 0)}</span>
+                    </div>
+                  </div>
+
+                  {/* Column 3: All Expenses Breakdown */}
+                  <div className="p-3.5 rounded-2xl bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/50 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[10px] font-black uppercase tracking-wider text-rose-600">
+                        {lang === 'ta' ? 'அனைத்து செலவுகள் (All Expenses)' : 'All Expenses Breakdown'}
+                      </p>
+                      <span className="text-[10px] font-bold text-rose-600">
+                        {(stats?.expenseBreakdown?.items || []).length} entries
+                      </span>
+                    </div>
+                    <p className="text-lg font-black text-rose-600 tabular-nums">
+                      -{formatCurrency(cards.totalExpenses || 0)}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5 pt-1 border-t border-rose-200/70">
+                      {(stats?.expenseBreakdown?.byCategory || []).length === 0 ? (
+                        <span className="text-[11px] text-slate-400">No expenses recorded yet</span>
+                      ) : (
+                        (stats.expenseBreakdown.byCategory || []).slice(0, 4).map((cat) => (
+                          <span
+                            key={cat.category}
+                            className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/90 text-rose-700 border border-rose-200"
+                          >
+                            {String(cat.category).replace(/_/g, ' ')}: {formatCurrency(cat.total)}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </div>
               </div>
 
               {/* 4. Business Overview & Lending Schemes Header */}
@@ -2487,13 +2618,15 @@ export const Dashboard = ({
         />
       )}
 
-      {/* Overall Collection Breakdown Modal (Daily & Scheme Details) */}
+      {/* Overall Collection Breakdown Modal (Daily, Scheme & Expenses Details) */}
       <CollectionBreakdownModal
         isOpen={showBreakdownModal}
         onClose={() => setShowBreakdownModal(false)}
         cards={cards}
         financeTypes={financeTypes}
         dailyCollectionBreakdown={stats?.dailyCollectionBreakdown || []}
+        expenseBreakdown={stats?.expenseBreakdown || {}}
+        initialTab={breakdownTab}
         onOpenExpenses={onOpenExpenses}
       />
 

@@ -116,6 +116,12 @@ const loanSchema = new mongoose.Schema(
       enum: ['deduction', 'addon'],
       default: 'deduction',
     },
+    fundingSource: {
+      type: String,
+      enum: ['investment', 'hand_cash'],
+      default: 'investment',
+      index: true,
+    },
     financeType: {
       type: String,
       enum: ['daily', 'weekly', 'monthly'],

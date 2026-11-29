@@ -295,7 +295,7 @@ export const exportCustomerStatementCSV = (customer, loans = [], payments = [], 
 
   const rows = [
     [`VK BANKER'S & FINANCE - ${title}`],
-    ['Head Office: 45, Cross Cut Road, Gandhipuram, Coimbatore - 641012, Tamil Nadu'],
+    ['Head Office: Madhanur, Tamil Nadu'],
     ['Phone: +91 98421 12345 | Tamil Nadu Microfinance Network'],
     ['Statement Category: ' + (statementType === 'active' ? 'ACTIVE LOANS ONLY' : statementType === 'settled' ? 'SETTLED LOANS ONLY' : 'COMPLETE STATEMENT')],
     [''],
@@ -434,8 +434,8 @@ export const downloadCustomerStatementPDF = (
 
   doc.setFontSize(8.5);
   doc.setFont('helvetica', 'normal');
-  doc.text('Daily Thandal, Weekly & Monthly Microfinance | Coimbatore, Tamil Nadu', 105, 19, { align: 'center' });
-  doc.text('Phone: +91 98421 12345 | Head Office: 45, Cross Cut Road, Gandhipuram', 105, 24, { align: 'center' });
+  doc.text('Daily Thandal, Weekly & Monthly Microfinance | Madhanur, Tamil Nadu', 105, 19, { align: 'center' });
+  doc.text('Phone: +91 98421 12345 | Head Office: Madhanur, Tamil Nadu', 105, 24, { align: 'center' });
 
   // 2. Title Strip with Statement Type Badge
   doc.setFillColor(badgeColor[0], badgeColor[1], badgeColor[2]);

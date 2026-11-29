@@ -58,13 +58,16 @@ export const EditLoanModal = ({
       : Math.round(((Number(loan.principal) || 0) * (Number(loan.interestPercent) || 0)) / 100)
   );
   const [interestType, setInterestType] = useState(loan.interestType || 'deduction');
+  const [fundingSource, setFundingSource] = useState(loan.fundingSource || 'investment');
   const [financeType, setFinanceType] = useState(loan.financeType || 'daily');
   const [duration, setDuration] = useState(loan.duration || 100);
   const [installmentAmount, setInstallmentAmount] = useState(loan.installmentAmount || 200);
   const [startDate, setStartDate] = useState(
     loan.startDate ? formatDateForInput(loan.startDate) : formatDateForInput()
   );
-  const [status, setStatus] = useState(loan.status || 'active');
+  const [status, setStatus] = useState(
+    loan.status === 'closed' ? 'completed' : (loan.status || 'active')
+  );
   const [notes, setNotes] = useState(loan.notes || '');
   const [borrowerPhoto, setBorrowerPhoto] = useState(
     loan.borrowerPhoto || cust.photoUrl || cust.photo || ''
@@ -236,8 +239,16 @@ export const EditLoanModal = ({
     e.preventDefault();
     setError('');
 
-    if (principalNum <= 0) {
-      setError('Principal amount must be greater than zero');
+    if (principalNum < 100) {
+      setError('Principal amount must be at least ₹100');
+      return;
+    }
+    if (durationNum < 1) {
+      setError('Duration must be at least 1 installment');
+      return;
+    }
+    if ((Number(installmentAmount) || 0) <= 0) {
+      setError('Installment amount must be greater than zero');
       return;
     }
 
@@ -248,24 +259,26 @@ export const EditLoanModal = ({
         interestPercent: Number(interestPercent) || 0,
         chargeAmount: chargeAmountNum,
         interestType,
+        fundingSource,
         financeType,
         duration: durationNum,
         installmentAmount: Number(installmentAmount) || Math.ceil(totalPayable / durationNum),
         totalPayable,
-        startDate,
-        status,
-        borrowerPhoto,
-        notes,
+        startDate: startDate || undefined,
+        status: status === 'closed' ? 'completed' : status,
+        borrowerPhoto: borrowerPhoto || '',
+        notes: notes || '',
       });
 
       if (res?.success) {
+        const updated = res.loan || { ...loan, principal: principalNum, fundingSource, totalPayable };
         setSavedSuccess(true);
-        setSavedUpdatedLoan(res.loan);
+        setSavedUpdatedLoan(updated);
         if (onSuccess) {
-          onSuccess(res.loan);
+          onSuccess(updated);
         }
       } else {
-        throw new Error(res?.message || 'Failed to update loan');
+        throw new Error(res?.message || res?.error || 'Failed to update loan');
       }
     } catch (err) {
       console.error('Update loan error:', err);
@@ -403,6 +416,7 @@ export const EditLoanModal = ({
         {/* Form Body (Scrollable) */}
         <form
           id="edit-loan-form"
+          noValidate
           onSubmit={handleSubmit}
           className="flex-1 overflow-y-auto space-y-4 pr-0.5"
         >
@@ -434,6 +448,35 @@ export const EditLoanModal = ({
             </div>
           </div>
 
+          {/* 1B. Fund Source (Investment vs Hand Cash) */}
+          <div>
+            <label className="block text-xs font-black text-slate-800 dark:text-slate-200 mb-1">
+              Fund Source / பண ஆதாரம்
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { id: 'investment', label: 'From Investment', sub: 'முதலீட்டிலிருந்து' },
+                { id: 'hand_cash', label: 'From Hand Cash', sub: 'கையிருப்பு வசூல் பணம்' },
+              ].map((src) => (
+                <button
+                  key={src.id}
+                  type="button"
+                  onClick={() => setFundingSource(src.id)}
+                  className={`p-2.5 rounded-2xl text-left border transition ${
+                    fundingSource === src.id
+                      ? src.id === 'investment'
+                        ? 'bg-sky-500 text-white border-sky-400 shadow-md ring-2 ring-sky-300'
+                        : 'bg-emerald-600 text-white border-emerald-500 shadow-md ring-2 ring-emerald-300'
+                      : 'bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100'
+                  }`}
+                >
+                  <p className="text-xs font-black">{src.label}</p>
+                  <p className="text-[10px] opacity-80">{src.sub}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* 2. Principal Amount */}
           <div>
             <label className="block text-xs font-black text-slate-800 dark:text-slate-200 mb-1">
@@ -444,8 +487,8 @@ export const EditLoanModal = ({
               <input
                 type="number"
                 inputMode="numeric"
-                min="500"
-                step="500"
+                min="100"
+                step="any"
                 required
                 value={principal}
                 onChange={(e) => handlePrincipalChange(e.target.value)}
@@ -493,6 +536,7 @@ export const EditLoanModal = ({
                     type="number"
                     inputMode="numeric"
                     min="0"
+                    step="any"
                     value={chargeAmount}
                     onChange={(e) => handleChargeAmountChange(e.target.value)}
                     className="w-full pl-7 pr-3 h-10 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-black outline-none focus:ring-2 focus:ring-sky-400 tabular-nums text-slate-900 dark:text-white"
@@ -508,7 +552,7 @@ export const EditLoanModal = ({
                   <input
                     type="number"
                     inputMode="decimal"
-                    step="0.1"
+                    step="any"
                     min="0"
                     max="100"
                     value={interestPercent}
@@ -599,6 +643,7 @@ export const EditLoanModal = ({
                 type="number"
                 inputMode="numeric"
                 min="1"
+                step="any"
                 value={installmentAmount}
                 onChange={(e) => setInstallmentAmount(Number(e.target.value))}
                 className="w-full h-11 px-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-sm font-black outline-none focus:ring-2 focus:ring-sky-400 tabular-nums text-sky-600 dark:text-sky-400"

@@ -154,6 +154,36 @@ export const getDashboardStats = async (req, res, next) => {
               $cond: [{ $in: ['$status', ['completed', 'closed', 'Completed', 'Closed']] }, '$totalCollected', 0],
             },
           },
+          lentFromInvestment: {
+            $sum: {
+              $cond: [{ $ne: ['$fundingSource', 'hand_cash'] }, '$principal', 0],
+            },
+          },
+          disbursedFromInvestment: {
+            $sum: {
+              $cond: [{ $ne: ['$fundingSource', 'hand_cash'] }, { $ifNull: ['$disbursedAmount', '$principal'] }, 0],
+            },
+          },
+          investmentLoansCount: {
+            $sum: {
+              $cond: [{ $ne: ['$fundingSource', 'hand_cash'] }, 1, 0],
+            },
+          },
+          lentFromHandCash: {
+            $sum: {
+              $cond: [{ $eq: ['$fundingSource', 'hand_cash'] }, '$principal', 0],
+            },
+          },
+          disbursedFromHandCash: {
+            $sum: {
+              $cond: [{ $eq: ['$fundingSource', 'hand_cash'] }, { $ifNull: ['$disbursedAmount', '$principal'] }, 0],
+            },
+          },
+          handCashLoansCount: {
+            $sum: {
+              $cond: [{ $eq: ['$fundingSource', 'hand_cash'] }, 1, 0],
+            },
+          },
         },
       },
     ]);
@@ -177,6 +207,12 @@ export const getDashboardStats = async (req, res, next) => {
       settledChargeAmount: 0,
       settledInterest: 0,
       settledAmount: 0,
+      lentFromInvestment: 0,
+      disbursedFromInvestment: 0,
+      investmentLoansCount: 0,
+      lentFromHandCash: 0,
+      disbursedFromHandCash: 0,
+      handCashLoansCount: 0,
     };
 
     // 1. Settled Amount: Total overall amount from 100% completed accounts
@@ -512,8 +548,8 @@ export const getDashboardStats = async (req, res, next) => {
       });
     }
 
-    // 9. Aggregate Total and Today Expenses
-    const [expenseTotalAgg, todayExpenseAgg, dailyExpensesAgg] = await Promise.all([
+    // 9. Aggregate Total, Today, Category Breakdown & Full List of Expenses
+    const [expenseTotalAgg, todayExpenseAgg, dailyExpensesAgg, expenseByCategoryAgg, allExpensesList] = await Promise.all([
       Expense.aggregate([{ $group: { _id: null, total: { $sum: '$amount' } } }]),
       Expense.aggregate([
         { $match: { date: { $gte: startOfToday, $lte: endOfToday } } },
@@ -530,11 +566,27 @@ export const getDashboardStats = async (req, res, next) => {
           },
         },
       ]),
+      Expense.aggregate([
+        {
+          $group: {
+            _id: { $ifNull: ['$category', 'miscellaneous'] },
+            total: { $sum: '$amount' },
+            count: { $sum: 1 },
+          },
+        },
+        { $sort: { total: -1 } },
+      ]),
+      Expense.find({}).sort({ date: -1, createdAt: -1 }).limit(150).lean(),
     ]);
 
     const totalExpenses = expenseTotalAgg[0]?.total || 0;
     const todayExpenses = todayExpenseAgg[0]?.total || 0;
     const netCollected = Math.max(0, totalStats.totalCollected - totalExpenses);
+    const expenseByCategory = (expenseByCategoryAgg || []).map((row) => ({
+      category: row._id || 'miscellaneous',
+      total: Number(row.total) || 0,
+      count: Number(row.count) || 0,
+    }));
 
     const expenseDailyMap = {};
     dailyExpensesAgg.forEach((e) => {
@@ -609,12 +661,17 @@ export const getDashboardStats = async (req, res, next) => {
     }
     const activeWorkingCapital = Math.max(0, totalInvested - totalReturned);
 
-    // Total Lent = sum of all loan principals issued
-    // When a new loan is added:
-    // - totalLent increases by the loan principal amount ("add to lend")
-    // - availableInvestment decreases by the loan principal amount ("that amount should be minus")
+    // Total Lent split by Funding Source (Investment vs Hand Cash)
     const totalPrincipalLent = Number(totalStats.totalPrincipal || 0);
-    const availableInvestment = Math.max(0, activeWorkingCapital - totalPrincipalLent);
+    const lentFromInvestment = Number(totalStats.lentFromInvestment ?? totalPrincipalLent) || 0;
+    const disbursedFromInvestment = Number(totalStats.disbursedFromInvestment ?? lentFromInvestment) || 0;
+    const investmentLoansCount = Number(totalStats.investmentLoansCount ?? totalStats.totalLoans) || 0;
+    const lentFromHandCash = Number(totalStats.lentFromHandCash || 0);
+    const disbursedFromHandCash = Number(totalStats.disbursedFromHandCash || 0);
+    const handCashLoansCount = Number(totalStats.handCashLoansCount || 0);
+
+    const availableInvestment = Math.max(0, activeWorkingCapital - lentFromInvestment);
+    const netHandCash = Math.max(0, Number(totalStats.totalCollected || 0) - lentFromHandCash - Number(totalExpenses || 0));
     const netAvailableCapital = Math.max(
       0,
       activeWorkingCapital + Number(totalStats.totalCollected || 0) - (totalPrincipalLent + Number(totalExpenses || 0))
@@ -627,6 +684,13 @@ export const getDashboardStats = async (req, res, next) => {
         activeWorkingCapital,
         availableInvestment,
         netAvailableCapital,
+        netHandCash,
+        lentFromInvestment,
+        disbursedFromInvestment,
+        investmentLoansCount,
+        lentFromHandCash,
+        disbursedFromHandCash,
+        handCashLoansCount,
         totalLent: totalStats.totalPrincipal,
         totalCollected: totalStats.totalCollected,
         totalExpenses,
@@ -667,6 +731,12 @@ export const getDashboardStats = async (req, res, next) => {
       financeTypeSplit,
       monthlyChartData,
       dailyCollectionBreakdown,
+      expenseBreakdown: {
+        totalExpenses,
+        todayExpenses,
+        byCategory: expenseByCategory,
+        items: allExpensesList || [],
+      },
     });
   } catch (error) {
     next(error);

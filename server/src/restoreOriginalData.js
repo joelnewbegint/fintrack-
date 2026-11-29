@@ -221,7 +221,7 @@ async function restore() {
       businessName: s.businessName || "VK BANKER'S & FINANCE",
       businessNameTamil: s.businessNameTamil || 'வி.கே. பேங்கர்ஸ் & பைனான்ஸ்',
       ownerName: s.ownerName || 'Vasantha Kumar K',
-      address: s.address || '45, Cross Cut Road, Gandhipuram, Coimbatore - 641012, Tamil Nadu',
+      address: s.address && !/coimbatore/i.test(s.address) ? s.address : 'Madhanur, Tamil Nadu',
       defaultPenaltyPercent: Number(s.defaultPenaltyPercent || 2),
       graceDays: Number(s.graceDays || 1),
       defaultLanguage: s.defaultLanguage || 'ta',
@@ -345,7 +345,7 @@ async function restore() {
     passwordHash: emiPassHash,
     role: 'emi_agent',
     status: 'active',
-    assignedAreas: ['Coimbatore Central', 'Gandhipuram'],
+    assignedAreas: ['Madhanur', 'Tamil Nadu'],
     createdAt: new Date(),
     updatedAt: new Date(),
   });
@@ -383,7 +383,7 @@ async function restore() {
     const sampleEmiCustomer = await EMICustomer.create({
       name: 'K. Rajendran',
       phone: '9843012345',
-      address: '14 Gandhi Street, RS Puram, Coimbatore',
+      address: '14 Gandhi Street, Madhanur, Tamil Nadu',
       area: 'RS Puram',
       productName: 'Samsung 43\" Smart LED TV',
       assignedAgentName: 'EMI Collection Agent',

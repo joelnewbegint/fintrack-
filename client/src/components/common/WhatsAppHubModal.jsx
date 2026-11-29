@@ -295,8 +295,8 @@ export const WhatsAppHubModal = ({
     } else if (templateType === 'custom') {
       generated =
         langChoice === 'ta'
-          ? `🏛️ *வி.கே. பேங்கர்ஸ் & பைனான்ஸ்*\nவணக்கம் ${name},\n\n[இங்கே உங்கள் தகவலை தட்டச்சு செய்யவும்]\n\nநன்றி,\nவி.கே. பேங்கர்ஸ், கோவை (📞 +91 98421 12345)`
-          : `🏛️ *VK BANKER'S & FINANCE*\nDear ${name},\n\n[Type your message here]\n\nThank you,\nVK Banker's, Coimbatore (📞 +91 98421 12345)`;
+          ? `🏛️ *வி.கே. பேங்கர்ஸ் & பைனான்ஸ்*\nவணக்கம் ${name},\n\n[இங்கே உங்கள் தகவலை தட்டச்சு செய்யவும்]\n\nநன்றி,\nவி.கே. பேங்கர்ஸ், மாதனூர், தமிழ்நாடு (📞 +91 98421 12345)`
+          : `🏛️ *VK BANKER'S & FINANCE*\nDear ${name},\n\n[Type your message here]\n\nThank you,\nVK Banker's, Madhanur, Tamil Nadu (📞 +91 98421 12345)`;
     }
 
     setMessageText(generated);
@@ -763,7 +763,7 @@ export const WhatsAppHubModal = ({
                     >
                       {customers.map((c) => (
                         <option key={c._id} value={c._id}>
-                          {c.name} {c.phone ? `(${c.phone})` : ''} - {c.area || 'Coimbatore'}
+                          {c.name} {c.phone ? `(${c.phone})` : ''} - {c.area || 'Madhanur, Tamil Nadu'}
                         </option>
                       ))}
                     </select>
@@ -796,7 +796,7 @@ export const WhatsAppHubModal = ({
                     <div className="flex items-center space-x-2">
                       <span className="font-bold text-slate-900 dark:text-white">{recipientName}</span>
                       <span>•</span>
-                      <span>{currentCustomer.area || 'Coimbatore'}</span>
+                      <span>{currentCustomer.area || 'Madhanur, Tamil Nadu'}</span>
                     </div>
                     <div className="flex items-center space-x-3 text-[11px]">
                       <span>Outstanding: <strong className="text-amber-600 dark:text-amber-400 font-bold">{formatCurrency(currentCustomer.totalOutstanding || currentLoan?.remainingBalance || 0)}</strong></span>

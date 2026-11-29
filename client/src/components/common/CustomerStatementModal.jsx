@@ -180,10 +180,10 @@ export const CustomerStatementModal = ({ customer, loans = [], payments = [], on
                 </span>
               </div>
               <p className="text-xs text-slate-300 mt-0.5">
-                Daily Thandal, Weekly & Monthly Microfinance • Coimbatore Circle
+                Daily Thandal, Weekly & Monthly Microfinance • Madhanur, Tamil Nadu
               </p>
               <p className="text-[11px] text-slate-400 font-mono">
-                📍 45, Cross Cut Road, Gandhipuram, Coimbatore - 641012 | 📞 +91 98421 12345
+                📍 Madhanur, Tamil Nadu | 📞 +91 98421 12345
               </p>
             </div>
 

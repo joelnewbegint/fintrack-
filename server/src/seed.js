@@ -44,7 +44,7 @@ export const seedData = async (exitOnComplete = true) => {
       businessNameTamil: 'வி.கே. பேங்கர்ஸ் & பைனான்ஸ்',
       ownerName: 'Vasantha Kumar K',
       phone: '+91 98421 12345',
-      address: '45, Cross Cut Road, Gandhipuram, Coimbatore - 641012, Tamil Nadu',
+      address: 'Madhanur, Tamil Nadu',
       defaultPenaltyPercent: 2,
       graceDays: 1,
       defaultLanguage: 'ta',
@@ -142,7 +142,7 @@ export const seedData = async (exitOnComplete = true) => {
         addedBy: owner._id,
       },
       {
-        investorName: 'Coimbatore City Wholesale Credit Line',
+        investorName: 'Madhanur Wholesale Credit Line',
         phone: '9443211000',
         amount: 500000, // 5 Lakhs
         interestPercent: 18, // 1.5% per month
@@ -522,7 +522,7 @@ export const seedData = async (exitOnComplete = true) => {
       name: 'R. Balamurugan',
       tamilName: 'ஆர். பாலமுருகன்',
       phone: '9843322110',
-      address: '14, Gandhipuram 4th Street, Coimbatore',
+      address: '14, Main Road, Madhanur, Tamil Nadu',
       area: 'Gandhipuram',
       idProofType: 'Aadhaar Card',
       idProofNumber: '8765-4321-9012',
@@ -535,7 +535,7 @@ export const seedData = async (exitOnComplete = true) => {
       name: 'M. Kavitha',
       tamilName: 'எம். கவிதா',
       phone: '9789944332',
-      address: '28, Cross Cut Road, Ukkadam, Coimbatore',
+      address: '28, Bazaar Street, Madhanur, Tamil Nadu',
       area: 'Ukkadam',
       idProofType: 'Voter ID',
       idProofNumber: 'TN/04/098765',

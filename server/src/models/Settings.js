@@ -34,7 +34,7 @@ const settingsSchema = new mongoose.Schema(
     },
     address: {
       type: String,
-      default: 'No. 45, Cross Cut Road, Gandhipuram, Coimbatore - 641012, Tamil Nadu',
+      default: 'Madhanur, Tamil Nadu',
       trim: true,
     },
     defaultPenaltyPercent: {

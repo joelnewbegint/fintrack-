@@ -244,7 +244,7 @@ export const CollectEMIModal = ({
                           </span>
                         </div>
                         <p className="text-[11px] text-[#647C95] truncate mt-0.5">
-                          {l.customerArea || 'Coimbatore'} • Bal: ₹{Number(l.remainingBalance || 0).toLocaleString('en-IN')}
+                          {l.customerArea || 'Madhanur, Tamil Nadu'} • Bal: ₹{Number(l.remainingBalance || 0).toLocaleString('en-IN')}
                         </p>
                       </div>
                       <div className="flex items-center space-x-1.5 shrink-0">

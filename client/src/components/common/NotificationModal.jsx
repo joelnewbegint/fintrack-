@@ -286,7 +286,7 @@ export const NotificationModal = ({
                               <p className="text-[11px] text-slate-400 truncate">{parsedName.secondary}</p>
                             )}
                             <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-                              {loan.loanNo} • {loan.customerId?.area || loan.area || 'Coimbatore'}
+                              {loan.loanNo} • {loan.customerId?.area || loan.area || 'Madhanur, Tamil Nadu'}
                               {phone && ` • 📱 ${phone}`}
                             </p>
                           </div>

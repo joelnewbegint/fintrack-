@@ -70,6 +70,7 @@ export const LoanModal = ({ customers = [], initialCustomerId = '', onClose, onS
   const [interestPercent, setInterestPercent] = useState(10);
   const [chargeAmount, setChargeAmount] = useState(2000);
   const [interestType, setInterestType] = useState('deduction'); // 'deduction' (minus from principal) or 'addon'
+  const [fundingSource, setFundingSource] = useState('investment'); // 'investment' | 'hand_cash'
   const [financeType, setFinanceType] = useState('daily');
   const [duration, setDuration] = useState(100);
   const [startDate, setStartDate] = useState(formatDateForInput());
@@ -325,6 +326,7 @@ export const LoanModal = ({ customers = [], initialCustomerId = '', onClose, onS
         interestPercent: interestNum,
         chargeAmount: chargeAmountNum,
         interestType,
+        fundingSource,
         totalPayable,
         installmentAmount,
         financeType,
@@ -420,6 +422,7 @@ export const LoanModal = ({ customers = [], initialCustomerId = '', onClose, onS
     setInterestPercent(10);
     setChargeAmount(2000);
     setInterestType('deduction');
+    setFundingSource('investment');
     setFinanceType('daily');
     setDuration(100);
   };
@@ -901,6 +904,35 @@ export const LoanModal = ({ customers = [], initialCustomerId = '', onClose, onS
                   </div>
                 </div>
 
+                {/* Fund Source Selector */}
+                <div>
+                  <label className="block text-xs font-black text-slate-800 dark:text-slate-200 mb-1">
+                    Fund Source / பண ஆதாரம்
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { id: 'investment', label: 'From Investment', sub: 'முதலீட்டிலிருந்து' },
+                      { id: 'hand_cash', label: 'From Hand Cash', sub: 'கையிருப்பு வசூல் பணம்' },
+                    ].map((src) => (
+                      <button
+                        key={src.id}
+                        type="button"
+                        onClick={() => setFundingSource(src.id)}
+                        className={`p-2.5 rounded-2xl text-left border transition min-h-[48px] ${
+                          fundingSource === src.id
+                            ? src.id === 'investment'
+                              ? 'bg-sky-500 text-white border-sky-400 shadow-md ring-2 ring-sky-300'
+                              : 'bg-emerald-600 text-white border-emerald-500 shadow-md ring-2 ring-emerald-300'
+                            : 'bg-slate-50 dark:bg-slate-800/50 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        <p className="text-xs font-black">{src.label}</p>
+                        <p className="text-[10px] opacity-80">{src.sub}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 {/* Principal Amount (₹) with Quick Chips */}
                 <div>
                   <label className="block text-xs font-black text-slate-800 dark:text-slate-200 mb-1">
@@ -1214,6 +1246,12 @@ export const LoanModal = ({ customers = [], initialCustomerId = '', onClose, onS
                       <span className="text-[10px] text-slate-400 uppercase font-bold">Due Date (முடிவு தேதி)</span>
                       <p className="font-black text-sky-600 dark:text-sky-400 tabular-nums text-sm font-mono">
                         {calculateEndDate()}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-400 uppercase font-bold">Fund Source (ஆதாரம்)</span>
+                      <p className="font-black text-slate-800 dark:text-white text-xs">
+                        {fundingSource === 'hand_cash' ? 'Hand Cash / கையிருப்பு' : 'Investment / முதலீடு'}
                       </p>
                     </div>
                   </div>

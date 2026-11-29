@@ -282,7 +282,7 @@ export const EMICustomers = ({ onOpenNewLoan, onViewCustomerLoans }) => {
                   </div>
                   <div className="flex items-center space-x-1.5">
                     <MapPin className="w-3.5 h-3.5 text-[#0878D1] shrink-0" />
-                    <span className="truncate">{c.area || 'Coimbatore'}</span>
+                    <span className="truncate">{c.area || 'Madhanur, Tamil Nadu'}</span>
                   </div>
                   {c.idProofNumber && (
                     <div className="flex items-center space-x-1.5">

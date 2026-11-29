@@ -28,7 +28,7 @@ export const WhatsAppPaymentHistoryModal = ({ customer, loan = null, payments = 
   const buildTamilStatement = () => {
     let msg = `🏛️ *VK BANKER'S & FINANCE*\n`;
     msg += `_தவணை கடன் வசூல் & நிதி மேலாண்மை_\n`;
-    msg += `📍 45, கிராஸ் கட் ரோடு, காந்திபுரம், கோவை-12\n`;
+    msg += `📍 மாதனூர், தமிழ்நாடு\n`;
     msg += `📞 +91 98421 12345\n`;
     msg += `------------------------------------\n`;
     msg += `👤 *வாடிக்கையாளர்:* ${customerName}\n`;
@@ -72,7 +72,7 @@ export const WhatsAppPaymentHistoryModal = ({ customer, loan = null, payments = 
   const buildEnglishStatement = () => {
     let msg = `🏛️ *VK BANKER'S & FINANCE*\n`;
     msg += `_Finance & Micro Lending Management_\n`;
-    msg += `📍 45, Cross Cut Road, Gandhipuram, Coimbatore-12\n`;
+    msg += `📍 Madhanur, Tamil Nadu\n`;
     msg += `📞 +91 98421 12345\n`;
     msg += `------------------------------------\n`;
     msg += `👤 *Customer Name:* ${customerName}\n`;

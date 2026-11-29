@@ -225,9 +225,13 @@ const safeFetchJson = async (url, options = {}, isRetry = false) => {
       if (res.ok && json.success !== false) {
         return { ok: true, data: json, status: res.status };
       }
+      const detailedError =
+        Array.isArray(json.errors) && json.errors.length > 0
+          ? `${json.message || 'Validation failed'}: ${json.errors.map((e) => e.message).join(', ')}`
+          : json.message;
       return {
         ok: false,
-        error: json.message || `Request failed with status ${res.status}`,
+        error: detailedError || `Request failed with status ${res.status}`,
         status: res.status,
         isAuthError: res.status === 401,
       };
@@ -493,11 +497,43 @@ export const api = {
       totalReturned += Number(inv.totalReturned || 0);
     });
     const activeWorkingCapital = Math.max(0, totalInvested - totalReturned);
-    const availableInvestment = Math.max(0, activeWorkingCapital - totalActiveCapital);
+
+    let lentFromInvestment = 0;
+    let disbursedFromInvestment = 0;
+    let investmentLoansCount = 0;
+    let lentFromHandCash = 0;
+    let disbursedFromHandCash = 0;
+    let handCashLoansCount = 0;
+    loans.forEach((l) => {
+      const pr = Number(l.principalAmount || l.principal || 0);
+      const disb = Number(l.disbursedAmount != null ? l.disbursedAmount : pr);
+      if (l.fundingSource === 'hand_cash') {
+        lentFromHandCash += pr;
+        disbursedFromHandCash += disb;
+        handCashLoansCount += 1;
+      } else {
+        lentFromInvestment += pr;
+        disbursedFromInvestment += disb;
+        investmentLoansCount += 1;
+      }
+    });
+
+    const availableInvestment = Math.max(0, activeWorkingCapital - lentFromInvestment);
+    const netHandCash = Math.max(0, totalGrossCollected - lentFromHandCash - totalExpenses);
     const netAvailableCapital = Math.max(
       0,
       activeWorkingCapital + totalGrossCollected - (totalActiveCapital + totalExpenses)
     );
+
+    const expCatMap = {};
+    expenses.forEach((e) => {
+      const cat = e.category || 'miscellaneous';
+      if (!expCatMap[cat]) expCatMap[cat] = { category: cat, total: 0, count: 0 };
+      expCatMap[cat].total += Number(e.amount) || 0;
+      expCatMap[cat].count += 1;
+    });
+    const expenseByCategory = Object.values(expCatMap).sort((a, b) => b.total - a.total);
+    const sortedExpenses = [...expenses].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
 
     return {
       success: true,
@@ -506,6 +542,13 @@ export const api = {
         activeWorkingCapital,
         availableInvestment,
         netAvailableCapital,
+        netHandCash,
+        lentFromInvestment,
+        disbursedFromInvestment,
+        investmentLoansCount,
+        lentFromHandCash,
+        disbursedFromHandCash,
+        handCashLoansCount,
         totalLent: totalActiveCapital,
         totalCollected: totalGrossCollected,
         totalExpenses,
@@ -538,6 +581,12 @@ export const api = {
         { name: 'Monthly (மாதத்தவணை)', key: 'monthly', value: financeTypesMap.monthly.lent, count: financeTypesMap.monthly.activeLoans, color: '#10b981' },
       ],
       todayDueList: todayDueFormatted,
+      expenseBreakdown: {
+        totalExpenses,
+        todayExpenses,
+        byCategory: expenseByCategory,
+        items: sortedExpenses,
+      },
       overdueLoans: overdueLoans.map((l) => ({
         _id: l._id,
         loanNo: l.loanNo,
@@ -574,11 +623,6 @@ export const api = {
         settledDate: l.settledDate || l.endDate || new Date().toISOString(),
       })),
       dailyCollectionBreakdown,
-      todayStats: {
-        collectedToday,
-        dueCount: activeLoans.length,
-        todayPaymentsCount: todayPayments.length,
-      },
       stats: {
         activeLoansCount: activeLoans.length,
         totalActiveCapital,
@@ -1831,9 +1875,18 @@ export const api = {
   // Settings
   getSettings: async () => {
     const result = await safeFetchJson('/api/settings', { headers: getHeaders() });
-    if (result.ok) return result.data;
+    if (result.ok) {
+      if (result.data?.settings?.address && /coimbatore/i.test(result.data.settings.address)) {
+        result.data.settings.address = 'Madhanur, Tamil Nadu';
+      }
+      return result.data;
+    }
 
     const settings = getStored(STORAGE_KEYS.SETTINGS, initialSettings);
+    if (settings?.address && /coimbatore/i.test(settings.address)) {
+      settings.address = 'Madhanur, Tamil Nadu';
+      setStored(STORAGE_KEYS.SETTINGS, settings);
+    }
     return { success: true, settings };
   },
 

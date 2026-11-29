@@ -238,6 +238,8 @@ export const CustomerModal = ({ customer = null, onClose, onSuccess }) => {
     }
   });
 
+  const [fundingSource, setFundingSource] = useState('investment');
+
   const [interestType, setInterestType] = useState(() => {
     try {
       const draft = JSON.parse(sessionStorage.getItem(DRAFT_STORAGE_KEY) || '{}');
@@ -539,6 +541,7 @@ export const CustomerModal = ({ customer = null, onClose, onSuccess }) => {
           chargeAmount: chargeAmountNum,
           interestPercent: principalNum > 0 ? Number(((chargeAmountNum / principalNum) * 100).toFixed(2)) : 0,
           interestType,
+          fundingSource,
           totalPayable,
           installmentAmount,
           financeType,
@@ -1390,6 +1393,34 @@ export const CustomerModal = ({ customer = null, onClose, onSuccess }) => {
                       onChange={(e) => setStartDate(e.target.value)}
                       className="w-full h-10 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs font-bold outline-none"
                     />
+                  </div>
+                </div>
+
+                {/* Fund Source Selector */}
+                <div className="p-3.5 rounded-2xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/60">
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                    Fund Source / பண ஆதாரம்
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { id: 'investment', label: 'From Investment / முதலீடு' },
+                      { id: 'hand_cash', label: 'From Hand Cash / கையிருப்பு பணம்' },
+                    ].map((src) => (
+                      <button
+                        key={src.id}
+                        type="button"
+                        onClick={() => setFundingSource(src.id)}
+                        className={`p-2 rounded-xl text-xs font-bold border transition ${
+                          fundingSource === src.id
+                            ? src.id === 'investment'
+                              ? 'bg-sky-500 text-white border-sky-400 shadow-xs'
+                              : 'bg-emerald-600 text-white border-emerald-500 shadow-xs'
+                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {src.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 

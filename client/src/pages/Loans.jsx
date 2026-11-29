@@ -42,6 +42,7 @@ import {
   Archive,
   TrendingUp,
   BarChart2,
+  Landmark,
 } from 'lucide-react';
 
 // Initials avatar helper for Ocean Blue Theme
@@ -71,6 +72,7 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
   // Filters
   const [typeFilter, setTypeFilter] = useState(initialType);
   const [statusFilter, setStatusFilter] = useState('all');
+  const [sourceFilter, setSourceFilter] = useState('all'); // 'all' | 'investment' | 'hand_cash'
   const [search, setSearch] = useState('');
 
   // Pagination
@@ -392,13 +394,40 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
     }
   }, [overallSummary, overallViewToggle, lang]);
 
+  // Funding Source totals across active portfolio
+  const fundingStats = useMemo(() => {
+    const inv = { count: 0, principal: 0, disbursed: 0 };
+    const cash = { count: 0, principal: 0, disbursed: 0 };
+    summarySource.forEach((l) => {
+      const pr = Number(l.principal) || 0;
+      const disb = Number(l.disbursedAmount != null ? l.disbursedAmount : Math.max(0, pr - (Number(l.chargeAmount) || 0)));
+      if (l.fundingSource === 'hand_cash') {
+        cash.count += 1;
+        cash.principal += pr;
+        cash.disbursed += disb;
+      } else {
+        inv.count += 1;
+        inv.principal += pr;
+        inv.disbursed += disb;
+      }
+    });
+    return { investment: inv, handCash: cash };
+  }, [summarySource]);
+
+  const visibleLoans = useMemo(() => {
+    if (sourceFilter === 'all') return loans;
+    return loans.filter(
+      (l) => (l.fundingSource === 'hand_cash' ? 'hand_cash' : 'investment') === sourceFilter
+    );
+  }, [loans, sourceFilter]);
+
   // Pagination calculation
-  const totalPages = Math.max(1, Math.ceil(loans.length / pageSize));
+  const totalPages = Math.max(1, Math.ceil(visibleLoans.length / pageSize));
   const startIndex = (currentPage - 1) * pageSize;
-  const endIndex = Math.min(startIndex + pageSize, loans.length);
+  const endIndex = Math.min(startIndex + pageSize, visibleLoans.length);
   const paginatedLoans = useMemo(
-    () => loans.slice(startIndex, endIndex),
-    [loans, startIndex, endIndex]
+    () => visibleLoans.slice(startIndex, endIndex),
+    [visibleLoans, startIndex, endIndex]
   );
 
   // Page Numbers List Generator
@@ -419,6 +448,7 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
   const handleClearFilters = () => {
     setTypeFilter('all');
     setStatusFilter('all');
+    setSourceFilter('all');
     setSearch('');
     setCurrentPage(1);
   };
@@ -790,6 +820,75 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
         </div>
       )}
 
+      {/* 2.2 FUNDING SOURCE SUMMARY CARDS (Investment vs Hand Cash) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <button
+          type="button"
+          onClick={() => {
+            setSourceFilter((prev) => (prev === 'investment' ? 'all' : 'investment'));
+            setCurrentPage(1);
+          }}
+          className={`text-left rounded-2xl p-4 border transition-all flex items-center justify-between gap-3 ${
+            sourceFilter === 'investment'
+              ? 'bg-sky-50 dark:bg-sky-950/40 border-[#0878D1] ring-2 ring-[#55B8F5]/40 shadow-md'
+              : 'bg-white/95 dark:bg-slate-900/90 border-[#D5E9FA] dark:border-slate-800 hover:shadow-md'
+          }`}
+        >
+          <div className="flex items-center space-x-3 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-[#EAF5FF] dark:bg-sky-950/60 text-[#0878D1] dark:text-[#55B8F5] flex items-center justify-center shrink-0">
+              <Landmark className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] font-black uppercase tracking-wide text-[#0878D1]">
+                {lang === 'ta' ? 'முதலீட்டிலிருந்து வழங்கிய கடன்' : 'Loan From Investment'}
+              </p>
+              <p className="text-lg font-black text-slate-900 dark:text-white tabular-nums mt-0.5">
+                {formatCurrency(fundingStats.investment.principal)}
+              </p>
+              <p className="text-[11px] text-slate-500 font-medium">
+                {fundingStats.investment.count} {fundingStats.investment.count === 1 ? 'loan' : 'loans'} • Disbursed {formatCurrency(fundingStats.investment.disbursed)}
+              </p>
+            </div>
+          </div>
+          <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-[#EAF5FF] text-[#0878D1] border border-[#D5E9FA] shrink-0">
+            {sourceFilter === 'investment' ? 'Filtered ✓' : 'Investment'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setSourceFilter((prev) => (prev === 'hand_cash' ? 'all' : 'hand_cash'));
+            setCurrentPage(1);
+          }}
+          className={`text-left rounded-2xl p-4 border transition-all flex items-center justify-between gap-3 ${
+            sourceFilter === 'hand_cash'
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-[#18A879] ring-2 ring-emerald-400/40 shadow-md'
+              : 'bg-white/95 dark:bg-slate-900/90 border-emerald-200/80 dark:border-slate-800 hover:shadow-md'
+          }`}
+        >
+          <div className="flex items-center space-x-3 min-w-0">
+            <div className="w-11 h-11 rounded-2xl bg-emerald-100 dark:bg-emerald-950/60 text-[#18A879] flex items-center justify-center shrink-0">
+              <Wallet className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] font-black uppercase tracking-wide text-[#18A879]">
+                {lang === 'ta' ? 'கையிருப்பு பணத்திலிருந்து கடன்' : 'Loan From Hand Cash'}
+              </p>
+              <p className="text-lg font-black text-slate-900 dark:text-white tabular-nums mt-0.5">
+                {formatCurrency(fundingStats.handCash.principal)}
+              </p>
+              <p className="text-[11px] text-slate-500 font-medium">
+                {fundingStats.handCash.count} {fundingStats.handCash.count === 1 ? 'loan' : 'loans'} • Disbursed {formatCurrency(fundingStats.handCash.disbursed)}
+              </p>
+            </div>
+          </div>
+          <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase bg-emerald-50 text-[#18A879] border border-emerald-200 shrink-0">
+            {sourceFilter === 'hand_cash' ? 'Filtered ✓' : 'Hand Cash'}
+          </span>
+        </button>
+      </div>
+
       {/* 2.5 SCHEME SUMMARY CARDS (Clickable: Daily / Weekly / Monthly -> Opens Scheme Loan Page) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
         {/* Daily Scheme Card */}
@@ -1019,10 +1118,14 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
               { id: 'weekly', label: `Weekly (${chipCounts.weekly})`, onClick: () => setTypeFilter('weekly') },
               { id: 'monthly', label: `Monthly (${chipCounts.monthly})`, onClick: () => setTypeFilter('monthly') },
               { id: 'overdue', label: `Overdue (${chipCounts.overdue})`, isOverduePill: true, onClick: () => setStatusFilter('overdue') },
+              { id: 'src_inv', label: `Investment (${fundingStats.investment.count})`, isSourcePill: 'investment', onClick: () => setSourceFilter((p) => (p === 'investment' ? 'all' : 'investment')) },
+              { id: 'src_cash', label: `Hand Cash (${fundingStats.handCash.count})`, isSourcePill: 'hand_cash', onClick: () => setSourceFilter((p) => (p === 'hand_cash' ? 'all' : 'hand_cash')) },
             ].map((chip) => {
               const isActive =
-                chip.id === 'all'
-                  ? typeFilter === 'all' && statusFilter === 'all'
+                chip.isSourcePill
+                  ? sourceFilter === chip.isSourcePill
+                  : chip.id === 'all'
+                  ? typeFilter === 'all' && statusFilter === 'all' && sourceFilter === 'all'
                   : chip.id === 'overdue'
                   ? statusFilter === 'overdue'
                   : typeFilter === chip.id;
@@ -1038,6 +1141,8 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
                     isActive
                       ? chip.isOverduePill
                         ? 'bg-rose-500 text-white'
+                        : chip.isSourcePill === 'hand_cash'
+                        ? 'bg-emerald-600 text-white'
                         : 'bg-sky-500 text-white'
                       : chip.isOverduePill
                       ? 'bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100'
@@ -1066,7 +1171,7 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
 
           <div className="text-xs text-slate-500 dark:text-slate-400 ml-auto">
             Showing <strong className="text-slate-800 dark:text-slate-200">{paginatedLoans.length}</strong> of{' '}
-            <strong className="text-slate-800 dark:text-slate-200">{loans.length}</strong> loans
+            <strong className="text-slate-800 dark:text-slate-200">{visibleLoans.length}</strong> loans
           </div>
         </div>
       </div>
@@ -1079,7 +1184,7 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
             <div className="p-8 text-center text-xs text-slate-400 bg-white/60 dark:bg-slate-900/60 rounded-2xl">
               Loading loans...
             </div>
-          ) : loans.length === 0 ? (
+          ) : visibleLoans.length === 0 ? (
             /* Empty State matching Mockup */
             <div className="py-12 px-4 text-center space-y-3 bg-white/90 dark:bg-slate-900/90 rounded-2xl border border-slate-100 dark:border-slate-800">
               <div className="w-12 h-12 mx-auto rounded-2xl bg-sky-50 text-sky-500 flex items-center justify-center">
@@ -1148,6 +1253,15 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
                       <p className="text-base font-black text-ink tabular-nums">
                         {formatCurrency(loan.principal)}
                       </p>
+                      <span
+                        className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[9px] font-black uppercase border ${
+                          loan.fundingSource === 'hand_cash'
+                            ? 'bg-emerald-50 text-[#18A879] border-emerald-200'
+                            : 'bg-[#EAF5FF] text-[#0878D1] border-[#D5E9FA]'
+                        }`}
+                      >
+                        {loan.fundingSource === 'hand_cash' ? 'From Hand Cash' : 'From Investment'}
+                      </span>
                     </div>
                     <div className="text-right">
                       <p className="text-xs font-bold text-ink">
@@ -1306,7 +1420,7 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
                       </td>
                     </tr>
                   ))
-                ) : loans.length === 0 ? (
+                ) : visibleLoans.length === 0 ? (
                   /* Empty State matching Mockup */
                   <tr>
                     <td colSpan={8} className="py-16 text-center">
@@ -1415,6 +1529,17 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
                             ) : (
                               <> • {loan.interestPercent || 0}% int</>
                             )}
+                          </div>
+                          <div className="mt-1">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-full text-[9px] font-black uppercase border ${
+                                loan.fundingSource === 'hand_cash'
+                                  ? 'bg-emerald-50 text-[#18A879] border-emerald-200'
+                                  : 'bg-[#EAF5FF] text-[#0878D1] border-[#D5E9FA]'
+                              }`}
+                            >
+                              {loan.fundingSource === 'hand_cash' ? 'From Hand Cash' : 'From Investment'}
+                            </span>
                           </div>
                         </td>
 
@@ -1632,7 +1757,7 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
           </div>
 
           {/* 5. PAGINATION (Bottom of Table matching Mockup) */}
-          {loans.length > 0 && (
+          {visibleLoans.length > 0 && (
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 bg-white/95 dark:bg-slate-900/95 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300">
               {/* Left: Rows per page: [ 25 ▾ ] */}
               <div className="flex items-center space-x-2">
@@ -1788,10 +1913,15 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
           customer={editingLoan.customerId}
           onClose={() => setEditingLoan(null)}
           onSuccess={(updatedLoan) => {
-            setLoans((prev) =>
-              prev.map((l) => (l._id === updatedLoan._id ? updatedLoan : l))
-            );
+            if (updatedLoan?._id) {
+              setLoans((prev) =>
+                prev.map((l) => (l._id === updatedLoan._id ? updatedLoan : l))
+              );
+            } else {
+              fetchLoans();
+            }
             fetchSummaryLoans();
+            fetchOverallSummary();
             setEditingLoan(null);
           }}
         />

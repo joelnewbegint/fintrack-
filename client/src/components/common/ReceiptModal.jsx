@@ -32,7 +32,7 @@ export const ReceiptModal = ({ payment, onClose }) => {
       doc.setFontSize(10);
       doc.setFont('helvetica', 'normal');
       doc.text(
-        'Daily, Weekly & Monthly Microfinance | Gandhipuram, Coimbatore - 641012',
+        'Daily, Weekly & Monthly Microfinance | Madhanur, Tamil Nadu',
         105,
         24,
         { align: 'center' }
@@ -56,7 +56,7 @@ export const ReceiptModal = ({ payment, onClose }) => {
         body: [
           ['Receipt Number:', payment.receiptNo, 'Payment Date:', formatDate(payment.date)],
           ['Customer Name:', customer.name || 'N/A', 'Contact Phone:', customer.phone || 'N/A'],
-          ['Area / Location:', customer.area || 'Coimbatore', 'Payment Mode:', (payment.mode || 'CASH').toUpperCase()],
+          ['Area / Location:', customer.area || 'Madhanur, Tamil Nadu', 'Payment Mode:', (payment.mode || 'CASH').toUpperCase()],
           ['Loan Account No:', loan.loanNo || 'N/A', 'Finance Scheme:', (loan.financeType || 'DAILY').toUpperCase()],
         ],
       });
@@ -142,7 +142,7 @@ export const ReceiptModal = ({ payment, onClose }) => {
               VK BANKER'S & FINANCE
             </p>
             <p className="text-xs text-muted">
-              45, Cross Cut Road, Gandhipuram, Coimbatore - 641012
+              Madhanur, Tamil Nadu
             </p>
             <p className="text-xs text-muted">
               Ph: +91 98421 12345 | Daily • Weekly • Monthly

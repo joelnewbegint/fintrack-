@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { useLanguage } from '../../context/LanguageContext';
 import { useDeviceMode } from '../../context/DeviceModeContext';
@@ -19,6 +19,8 @@ import {
   CalendarRange,
   Search,
   CheckCircle2,
+  Landmark,
+  Wallet,
 } from 'lucide-react';
 
 export const CollectionBreakdownModal = ({
@@ -27,18 +29,41 @@ export const CollectionBreakdownModal = ({
   cards = {},
   financeTypes = {},
   dailyCollectionBreakdown = [],
+  expenseBreakdown = {},
+  initialTab = 'schemes',
   onOpenExpenses,
 }) => {
   const { lang, t } = useLanguage();
   const { isMobile } = useDeviceMode();
-  const [activeTab, setActiveTab] = useState('schemes'); // 'schemes' | 'daily'
+  const [activeTab, setActiveTab] = useState(initialTab || 'schemes'); // 'schemes' | 'daily' | 'expenses'
   const [searchDate, setSearchDate] = useState('');
+  const [expenseSearch, setExpenseSearch] = useState('');
+
+  useEffect(() => {
+    if (isOpen && initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
 
   if (!isOpen) return null;
 
   const totalGross = cards.totalCollected || 0;
   const totalExpenses = cards.totalExpenses || 0;
   const netInHand = cards.netCollected !== undefined ? cards.netCollected : Math.max(0, totalGross - totalExpenses);
+  const netHandCash = cards.netHandCash !== undefined ? cards.netHandCash : Math.max(0, totalGross - (cards.lentFromHandCash || 0) - totalExpenses);
+  const expenseItems = Array.isArray(expenseBreakdown?.items) ? expenseBreakdown.items : [];
+  const expenseCategories = Array.isArray(expenseBreakdown?.byCategory) ? expenseBreakdown.byCategory : [];
+
+  const EXPENSE_CAT_LABELS = {
+    tea_refreshment: lang === 'ta' ? 'தேநீர் & சிற்றுண்டி' : 'Tea & Refreshments',
+    travel_fuel: lang === 'ta' ? 'பெட்ரோல் & பயணச்செலவு' : 'Fuel & Travel',
+    rent: lang === 'ta' ? 'அலுவலக வாடகை' : 'Office Rent',
+    salary: lang === 'ta' ? 'ஊழியர் சம்பளம்' : 'Staff Salary',
+    stationery: lang === 'ta' ? 'நோட்டு & அச்சு செலவு' : 'Stationery & Printing',
+    electricity_internet: lang === 'ta' ? 'மின்சாரம் & போன்' : 'Electricity & Internet',
+    maintenance: lang === 'ta' ? 'பராமரிப்பு செலவு' : 'Maintenance',
+    miscellaneous: lang === 'ta' ? 'இதர செலவுகள்' : 'Miscellaneous',
+  };
 
   const dailyData = financeTypes.daily || {};
   const weeklyData = financeTypes.weekly || {};
@@ -178,11 +203,43 @@ export const CollectionBreakdownModal = ({
           </div>
 
           {/* Quick Expense Shortcut */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-sky-200/60 dark:border-sky-800/60 text-xs">
+            <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-sky-200/70 dark:border-sky-800/50 flex items-center justify-between">
+              <div>
+                <p className="text-[10px] font-black uppercase text-[#0878D1]">
+                  {lang === 'ta' ? 'முதலீட்டிலிருந்து கடன்' : 'Investment Capital Split'}
+                </p>
+                <p className="font-bold text-slate-800 dark:text-white mt-0.5 tabular-nums">
+                  Lent: {formatCurrency(cards.lentFromInvestment ?? cards.totalLent ?? 0)} ({cards.investmentLoansCount ?? 0} loans)
+                </p>
+              </div>
+              <div className="text-right">
+                <span className="text-[10px] text-slate-400 block">Remaining</span>
+                <span className="font-black text-[#0878D1] tabular-nums">{formatCurrency(cards.availableInvestment || 0)}</span>
+              </div>
+            </div>
+
+            <div className="p-2.5 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-emerald-200/70 dark:border-emerald-800/50 flex items-center justify-between">
+              <div>
+                <p className="text-[10px] font-black uppercase text-[#18A879]">
+                  {lang === 'ta' ? 'கையிருப்பு பணத்திலிருந்து கடன்' : 'Hand Cash Split'}
+                </p>
+                <p className="font-bold text-slate-800 dark:text-white mt-0.5 tabular-nums">
+                  Lent: {formatCurrency(cards.lentFromHandCash || 0)} ({cards.handCashLoansCount || 0} loans)
+                </p>
+              </div>
+              <div className="text-right">
+                <span className="text-[10px] text-slate-400 block">Net Hand Cash</span>
+                <span className="font-black text-[#18A879] tabular-nums">{formatCurrency(netHandCash)}</span>
+              </div>
+            </div>
+          </div>
+
           <div className="flex items-center justify-between pt-1">
             <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">
               {lang === 'ta'
-                ? 'செலவுகள் சேர்க்கும்போது, வசூலில் இருந்து தானாகக் கழியும்'
-                : 'Adding expenses automatically reduces net cash in hand'}
+                ? 'செலவுகள் சேர்க்கும்போது, கையிருப்பில் இருந்து தானாகக் கழியும்'
+                : 'Expenses and hand-cash loans automatically deduct from collections in hand'}
             </span>
             {onOpenExpenses && (
               <button
@@ -199,8 +256,8 @@ export const CollectionBreakdownModal = ({
           </div>
         </div>
 
-        {/* Tab Switcher: By Scheme vs Daily Breakdown */}
-        <div className="flex items-center space-x-2 border-b border-sky-100 dark:border-sky-900/40 pb-2">
+        {/* Tab Switcher: By Scheme vs Daily Breakdown vs All Expenses */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-sky-100 dark:border-sky-900/40 pb-2">
           <button
             onClick={() => setActiveTab('schemes')}
             className={`flex items-center space-x-2 px-3.5 py-2 rounded-2xl text-xs font-black transition-all ${
@@ -224,6 +281,20 @@ export const CollectionBreakdownModal = ({
             <Calendar className="w-4 h-4" />
             <span>
               {lang === 'ta' ? 'தினசரி வசூல் விவரம்' : 'Daily Collection Logs'} ({dailyCollectionBreakdown.length})
+            </span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('expenses')}
+            className={`flex items-center space-x-2 px-3.5 py-2 rounded-2xl text-xs font-black transition-all ${
+              activeTab === 'expenses'
+                ? 'bg-gradient-to-r from-rose-500 to-rose-600 text-white shadow-md shadow-rose-500/25 ring-1 ring-rose-300'
+                : 'glass text-slate-700 dark:text-slate-300 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+            }`}
+          >
+            <TrendingDown className="w-4 h-4" />
+            <span>
+              {lang === 'ta' ? 'அனைத்து செலவுகள் விவரம்' : 'All Expenses Breakdown'} ({expenseItems.length})
             </span>
           </button>
         </div>
@@ -362,6 +433,112 @@ export const CollectionBreakdownModal = ({
             )}
           </div>
         )}
+
+        {/* Tab 3: Full Expenses Breakdown & All Expense Entries */}
+        {activeTab === 'expenses' && (() => {
+          const filteredExpenses = expenseItems.filter((item) => {
+            if (!expenseSearch.trim()) return true;
+            const q = expenseSearch.toLowerCase();
+            return (
+              (item.title || '').toLowerCase().includes(q) ||
+              (item.category || '').toLowerCase().includes(q) ||
+              (item.paidTo || '').toLowerCase().includes(q) ||
+              (item.notes || '').toLowerCase().includes(q)
+            );
+          });
+
+          return (
+            <div className="space-y-4 animate-fade-in">
+              {/* Category Breakdown */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs font-black text-slate-800 dark:text-slate-200">
+                  <span>{lang === 'ta' ? 'வகை வாரியாக செலவுகள்' : 'Expense Breakdown by Category'}</span>
+                  <span className="text-rose-600 tabular-nums">Total: {formatCurrency(totalExpenses)}</span>
+                </div>
+                {expenseCategories.length === 0 ? (
+                  <div className="p-4 rounded-2xl glass text-center text-xs text-slate-400">
+                    No category expenses recorded yet.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {expenseCategories.map((cat) => {
+                      const pct = totalExpenses > 0 ? Math.round((cat.total / totalExpenses) * 100) : 0;
+                      const label = EXPENSE_CAT_LABELS[cat.category] || cat.category;
+                      return (
+                        <div key={cat.category} className="p-3 rounded-2xl glass border border-rose-200/60 dark:border-rose-900/40 space-y-1.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-bold text-slate-800 dark:text-white truncate">{label}</span>
+                            <span className="font-black text-rose-600 tabular-nums">{formatCurrency(cat.total)}</span>
+                          </div>
+                          <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                            <div className="bg-rose-500 h-full rounded-full" style={{ width: `${Math.max(4, pct)}%` }} />
+                          </div>
+                          <div className="flex justify-between text-[10px] text-slate-400">
+                            <span>{cat.count} {cat.count === 1 ? 'entry' : 'entries'}</span>
+                            <span>{pct}% of total</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Filter & Full All-Expenses List */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="relative flex-1 sm:max-w-xs">
+                    <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-rose-500 pointer-events-none" />
+                    <input
+                      type="text"
+                      placeholder="Filter expenses by title, category, person..."
+                      value={expenseSearch}
+                      onChange={(e) => setExpenseSearch(e.target.value)}
+                      className="w-full h-9 pl-9 pr-3 rounded-xl glass border border-rose-200/80 dark:border-rose-900/60 text-xs focus:outline-none focus:ring-2 focus:ring-rose-400"
+                    />
+                  </div>
+                  <span className="text-xs font-bold text-slate-500">{filteredExpenses.length} expenses</span>
+                </div>
+
+                {filteredExpenses.length === 0 ? (
+                  <div className="py-10 text-center text-xs text-slate-400 glass rounded-2xl">
+                    No matching expense records found.
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-[320px] overflow-y-auto pr-1">
+                    {filteredExpenses.map((exp, idx) => (
+                      <div
+                        key={exp._id || idx}
+                        className="p-3 rounded-2xl glass border border-rose-100 dark:border-rose-900/40 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center space-x-2">
+                            <span className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                              {exp.title}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-rose-50 text-rose-700 border border-rose-200 shrink-0">
+                              {EXPENSE_CAT_LABELS[exp.category] || exp.category || 'Misc'}
+                            </span>
+                          </div>
+                          <p className="text-[10.5px] text-slate-400 font-mono mt-0.5 truncate">
+                            {formatDate(exp.date)}
+                            {exp.paidTo ? ` • To: ${exp.paidTo}` : ''}
+                            {exp.paymentMode ? ` • ${String(exp.paymentMode).toUpperCase()}` : ''}
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <span className="font-black text-sm text-rose-600 tabular-nums whitespace-nowrap">
+                            -{formatCurrency(exp.amount)}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
       </motion.div>
     </div>
   );

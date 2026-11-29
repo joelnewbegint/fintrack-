@@ -103,7 +103,7 @@ export const Settings = () => {
     businessNameTamil: 'வி.கே. பேங்கர்ஸ் & பைனான்ஸ்',
     ownerName: 'Vasantha Kumar K',
     phone: '+91 98421 12345',
-    address: '45, Cross Cut Road, Gandhipuram, Coimbatore - 641012',
+    address: 'Madhanur, Tamil Nadu',
     defaultPenaltyPercent: 2,
     graceDays: 1,
     defaultLanguage: 'ta',
@@ -401,7 +401,7 @@ export const Settings = () => {
                     type="text"
                     value={profileData.address}
                     onChange={(e) => setProfileData({ ...profileData, address: e.target.value })}
-                    placeholder="e.g. 12, Main Bazaar, Coimbatore"
+                    placeholder="e.g. 12, Main Road, Madhanur, Tamil Nadu"
                     className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-semibold focus:ring-2 focus:ring-sky-500 outline-none transition"
                   />
                 </div>

@@ -101,7 +101,7 @@ export const EMIDetail = ({
         </head>
         <body>
           <div class="center bold" style="font-size: 16px;">VK BANKER'S & FINANCE</div>
-          <div class="center">Coimbatore, Tamil Nadu</div>
+          <div class="center">Madhanur, Tamil Nadu</div>
           <div class="center bold" style="font-size: 11px; margin-top: 3px;">MONTHLY EMI PAYMENT RECEIPT</div>
           <div class="divider"></div>
           <div class="row"><span>Receipt No:</span><span class="bold">${p.receiptNo || 'N/A'}</span></div>
@@ -151,7 +151,7 @@ ${prodLine}• *Installment:* #${instLabel}
 • *Remaining Balance:* ₹${Number(loan.remainingBalance || 0).toLocaleString('en-IN')}
 ──────────────────────
 நன்றி! Thank you for your payment.
-VK Banker's & Finance, Coimbatore`;
+VK Banker's & Finance, Madhanur, Tamil Nadu`;
     openWhatsApp(loan.customerPhone, msg);
   };
 

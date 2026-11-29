@@ -61,7 +61,7 @@ export const generateDueReminderMessage = ({
   const dateStr = typeof dueDate === 'string' && dueDate.includes('/') ? dueDate : formatDate(dueDate);
 
   if (lang === 'ta') {
-    return `🏛️ *வி.கே. பேங்கர்ஸ் & பைனான்ஸ், கோயம்புத்தூர்*
+    return `🏛️ *வி.கே. பேங்கர்ஸ் & பைனான்ஸ், மாதனூர், தமிழ்நாடு*
 வணக்கம் *${customerName}*,
 
 தங்களின் கடன் கணக்கு (${loanNo}) பற்றிய நினைவூட்டல்:
@@ -72,11 +72,11 @@ export const generateDueReminderMessage = ({
 
 நன்றி,
 *வி.கே. பேங்கர்ஸ் & பைனான்ஸ்*
-📍 45, கிராஸ் கட் ரோடு, காந்திபுரம், கோவை-12
+📍 மாதனூர், தமிழ்நாடு
 📞 +91 98421 12345`;
   }
 
-  return `🏛️ *VK BANKER'S & FINANCE, Coimbatore*
+  return `🏛️ *VK BANKER'S & FINANCE, Madhanur, Tamil Nadu*
 Dear *${customerName}*,
 
 Friendly reminder regarding your loan account:
@@ -88,7 +88,7 @@ Kindly arrange to clear your scheduled installment promptly today.
 
 Thank you,
 *VK Banker's & Finance*
-📍 45, Cross Cut Road, Gandhipuram, Coimbatore-12
+📍 Madhanur, Tamil Nadu
 📞 +91 98421 12345`;
 };
 
@@ -125,7 +125,7 @@ export const generateReceiptMessage = ({
 உரிய நேரத்தில் பணம் செலுத்தியமைக்கு மனமார்ந்த நன்றி!
 
 *வி.கே. பேங்கர்ஸ் & பைனான்ஸ்*
-📍 காந்திபுரம், கோயம்புத்தூர்-12
+📍 மாதனூர், தமிழ்நாடு
 📞 +91 98421 12345`;
   }
 
@@ -144,7 +144,7 @@ We have successfully received your installment payment.
 Thank you for your prompt installment payment!
 
 *VK Banker's & Finance*
-📍 Gandhipuram, Coimbatore-12
+📍 Madhanur, Tamil Nadu
 📞 +91 98421 12345`;
 };
 
@@ -237,7 +237,7 @@ export const generateLoanSanctionMessage = ({
 
 நன்றி!
 *வி.கே. பேங்கர்ஸ் & பைனான்ஸ்*
-📍 45, கிராஸ் கட் ரோடு, காந்திபுரம், கோவை-12
+📍 மாதனூர், தமிழ்நாடு
 📞 +91 98421 12345`;
   }
 
@@ -259,7 +259,7 @@ Please ensure scheduled installment payments are made on time.
 
 Thank you!
 *VK Banker's & Finance*
-📍 45, Cross Cut Road, Gandhipuram, Coimbatore-12
+📍 Madhanur, Tamil Nadu
 📞 +91 98421 12345`;
 };
 
@@ -286,7 +286,7 @@ export const generateStatementMessage = ({
   if (lang === 'ta') {
     let msg = `🏛️ *வி.கே. பேங்கர்ஸ் & பைனான்ஸ்*\n`;
     msg += `_தவணை கடன் வசூல் கணக்கு அறிக்கை_\n`;
-    msg += `📍 காந்திபுரம், கோயம்புத்தூர்-12 | 📞 +91 98421 12345\n`;
+    msg += `📍 மாதனூர், தமிழ்நாடு | 📞 +91 98421 12345\n`;
     msg += `------------------------------------\n`;
     msg += `👤 *வாடிக்கையாளர்:* ${customerName}\n`;
     if (phoneDisplay) msg += `📱 *மொபைல்:* ${phoneDisplay}\n`;
@@ -320,7 +320,7 @@ export const generateStatementMessage = ({
 
   let msg = `🏛️ *VK BANKER'S & FINANCE*\n`;
   msg += `_Loan Statement & Payment Ledger_\n`;
-  msg += `📍 Gandhipuram, Coimbatore-12 | 📞 +91 98421 12345\n`;
+  msg += `📍 Madhanur, Tamil Nadu | 📞 +91 98421 12345\n`;
   msg += `------------------------------------\n`;
   msg += `👤 *Customer:* ${customerName}\n`;
   if (phoneDisplay) msg += `📱 *Phone:* ${phoneDisplay}\n`;

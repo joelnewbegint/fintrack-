@@ -3,7 +3,7 @@ export const initialSettings = {
   businessNameTamil: "வி.கே. பேங்கர்ஸ் & பைனான்ஸ்",
   ownerName: "Vasantha Kumar K",
   phone: "+91 98421 12345",
-  address: "45, Cross Cut Road, Gandhipuram, Coimbatore - 641012, Tamil Nadu",
+  address: "Madhanur, Tamil Nadu",
   defaultPenaltyPercent: 2,
   graceDays: 1,
   defaultLanguage: "ta",

@@ -45,6 +45,7 @@ export const createLoan = async (req, res, next) => {
     const interestPercentNum = Number(interestPercent) || 0;
     const durationNum = Number(duration);
     const interestType = req.body.interestType || 'deduction';
+    const fundingSource = req.body.fundingSource === 'hand_cash' ? 'hand_cash' : 'investment';
 
     const calculatedInterest = Math.round((principalNum * interestPercentNum) / 100);
     const chargeAmountNum = req.body.chargeAmount !== undefined
@@ -137,6 +138,7 @@ export const createLoan = async (req, res, next) => {
       chargeAmount: chargeAmountNum,
       disbursedAmount,
       interestType,
+      fundingSource,
       financeType,
       duration: durationNum,
       installmentAmount,
@@ -169,9 +171,10 @@ export const createLoan = async (req, res, next) => {
       entityId: newLoan._id.toString(),
       after: {
         loanNo: newLoan.loanNo,
-        customer: customer.name,
+        customer: customer?.name || customerName || 'Customer',
         principal: newLoan.principal,
         financeType: newLoan.financeType,
+        fundingSource: newLoan.fundingSource,
         totalPayable: newLoan.totalPayable,
       },
     });
@@ -824,6 +827,7 @@ export const updateLoan = async (req, res, next) => {
       interestPercent,
       chargeAmount,
       interestType,
+      fundingSource,
       financeType,
       duration,
       installmentAmount,
@@ -836,18 +840,29 @@ export const updateLoan = async (req, res, next) => {
       latePenaltyRate,
     } = req.body;
 
+    const termsChanged =
+      principal !== undefined ||
+      chargeAmount !== undefined ||
+      interestType !== undefined ||
+      financeType !== undefined ||
+      duration !== undefined ||
+      installmentAmount !== undefined ||
+      totalPayable !== undefined ||
+      startDate !== undefined;
+
     if (principal !== undefined) loan.principal = Number(principal);
     if (interestPercent !== undefined) loan.interestPercent = Number(interestPercent);
     if (chargeAmount !== undefined) loan.chargeAmount = Number(chargeAmount);
     if (interestType !== undefined) loan.interestType = interestType;
+    if (fundingSource === 'investment' || fundingSource === 'hand_cash') loan.fundingSource = fundingSource;
     if (financeType !== undefined) loan.financeType = financeType;
     if (duration !== undefined) loan.duration = Number(duration);
     if (latePenaltyRate !== undefined) loan.latePenaltyRate = Number(latePenaltyRate);
-    if (notes !== undefined) loan.notes = notes;
-    if (borrowerPhoto !== undefined) loan.borrowerPhoto = borrowerPhoto;
-    if (req.body.customerName !== undefined) loan.customerName = req.body.customerName;
-    if (req.body.customerPhone !== undefined) loan.customerPhone = req.body.customerPhone;
-    if (req.body.customerArea !== undefined) loan.customerArea = req.body.customerArea;
+    if (notes !== undefined && notes !== null) loan.notes = notes;
+    if (borrowerPhoto !== undefined && borrowerPhoto !== null) loan.borrowerPhoto = borrowerPhoto;
+    if (req.body.customerName !== undefined && req.body.customerName !== null) loan.customerName = req.body.customerName;
+    if (req.body.customerPhone !== undefined && req.body.customerPhone !== null) loan.customerPhone = req.body.customerPhone;
+    if (req.body.customerArea !== undefined && req.body.customerArea !== null) loan.customerArea = req.body.customerArea;
 
     // Recalculate financial amounts
     const p = Number(loan.principal) || 0;
@@ -866,38 +881,133 @@ export const updateLoan = async (req, res, next) => {
 
     // Installment amount
     if (installmentAmount !== undefined) {
-      loan.installmentAmount = Number(installmentAmount);
+      loan.installmentAmount = Math.max(1, Number(installmentAmount) || 1);
     } else if (loan.duration > 0) {
-      loan.installmentAmount = Math.ceil(loan.totalPayable / loan.duration);
+      loan.installmentAmount = Math.max(1, Math.ceil(loan.totalPayable / loan.duration));
     }
 
     // Recalculate remaining balance accurately using existing repayments
     const collected = Number(loan.totalCollected || 0);
     loan.remainingBalance = Math.max(0, loan.totalPayable - collected);
 
-    // Status synchronization
-    if (status) {
-      loan.status = status;
-    } else if (loan.remainingBalance === 0 && collected > 0) {
-      loan.status = 'completed';
-    } else if (loan.remainingBalance > 0 && loan.status === 'completed') {
-      loan.status = 'active';
-    }
-
     // Dates
     if (startDate) {
-      loan.startDate = new Date(startDate);
+      const parsedStart = new Date(startDate);
+      if (!Number.isNaN(parsedStart.getTime())) {
+        loan.startDate = parsedStart;
+      }
+    }
+
+    // Synchronize repayment schedule cleanly when terms change
+    if (termsChanged && Array.isArray(loan.schedule)) {
+      const baseStart = loan.startDate ? new Date(loan.startDate) : new Date();
+      const durNum = Math.max(1, Number(loan.duration) || loan.schedule.length || 1);
+      const instAmt = Math.max(1, Number(loan.installmentAmount) || Math.ceil(loan.totalPayable / durNum));
+      const fType = loan.financeType || 'daily';
+
+      const preservedRows = loan.schedule
+        .filter((s) => s.status === 'paid' || s.status === 'partial' || s.status === 'holiday' || s.status === 'leave' || s.status === 'missed')
+        .sort((a, b) => Number(a.installmentNo) - Number(b.installmentNo));
+
+      if (preservedRows.length === 0) {
+        const rebuilt = [];
+        let cursor = new Date(baseStart);
+        for (let i = 1; i <= durNum; i++) {
+          cursor = computeNextPeriodDueDate(cursor, fType);
+          const rowAmt = i === durNum
+            ? Math.max(0, loan.totalPayable - instAmt * (durNum - 1))
+            : instAmt;
+          rebuilt.push({
+            installmentNo: i,
+            dueDate: new Date(cursor),
+            amount: rowAmt,
+            paidAmount: 0,
+            status: 'pending',
+            paidDate: null,
+          });
+        }
+        loan.schedule = rebuilt;
+      } else {
+        const existingPendingDates = loan.schedule
+          .filter((s) => s.status === 'pending' || s.status === 'overdue')
+          .sort((a, b) => Number(a.installmentNo) - Number(b.installmentNo))
+          .map((s) => s.rescheduled_due_date || s.dueDate);
+
+        const partialRemaining = preservedRows.reduce((acc, r) => {
+          if (r.status === 'partial') {
+            return acc + Math.max(0, (Number(r.amount) || 0) - (Number(r.paidAmount) || 0));
+          }
+          return acc;
+        }, 0);
+        const remainingForNewSlots = Math.max(0, loan.remainingBalance - partialRemaining);
+
+        const maxPreservedNo = preservedRows.reduce((m, r) => Math.max(m, Number(r.installmentNo) || 0), 0);
+        const unpaidSlotCount = remainingForNewSlots <= 0
+          ? 0
+          : Math.max(1, Math.ceil(remainingForNewSlots / instAmt));
+
+        const datesDidChange = startDate !== undefined || financeType !== undefined;
+        let cursor = getScheduleMaxDueDate(preservedRows) || new Date(baseStart);
+        const todayStr = getISTDateStr(new Date());
+        const tailRows = [];
+
+        for (let i = 0; i < unpaidSlotCount; i++) {
+          let dueD;
+          if (!datesDidChange && existingPendingDates[i]) {
+            dueD = new Date(existingPendingDates[i]);
+            cursor = dueD;
+          } else {
+            cursor = computeNextPeriodDueDate(cursor, fType);
+            dueD = new Date(cursor);
+          }
+          const isLast = i === unpaidSlotCount - 1;
+          const rowAmt = isLast
+            ? Math.max(0, remainingForNewSlots - instAmt * (unpaidSlotCount - 1))
+            : instAmt;
+          if (rowAmt <= 0 && tailRows.length > 0) continue;
+          const dueStr = getISTDateStr(dueD);
+          tailRows.push({
+            installmentNo: maxPreservedNo + i + 1,
+            dueDate: dueD,
+            amount: rowAmt,
+            paidAmount: 0,
+            status: dueStr && dueStr < todayStr ? 'overdue' : 'pending',
+            paidDate: null,
+          });
+        }
+
+        loan.schedule = [...preservedRows, ...tailRows];
+        loan.duration = loan.schedule.length;
+      }
     }
 
     if (endDate) {
-      loan.endDate = new Date(endDate);
-    } else if (loan.startDate && loan.duration) {
-      const calcEnd = new Date(loan.startDate);
-      const dur = Number(loan.duration);
-      if (loan.financeType === 'daily') calcEnd.setDate(calcEnd.getDate() + dur);
-      else if (loan.financeType === 'weekly') calcEnd.setDate(calcEnd.getDate() + dur * 7);
-      else if (loan.financeType === 'monthly') calcEnd.setMonth(calcEnd.getMonth() + dur);
-      loan.endDate = calcEnd;
+      const parsedEnd = new Date(endDate);
+      if (!Number.isNaN(parsedEnd.getTime())) {
+        loan.endDate = parsedEnd;
+      }
+    } else {
+      const schedMax = getScheduleMaxDueDate(loan.schedule);
+      if (schedMax) {
+        loan.endDate = schedMax;
+      } else if (loan.startDate && loan.duration) {
+        const calcEnd = new Date(loan.startDate);
+        const dur = Number(loan.duration);
+        if (loan.financeType === 'daily') calcEnd.setDate(calcEnd.getDate() + dur);
+        else if (loan.financeType === 'weekly') calcEnd.setDate(calcEnd.getDate() + dur * 7);
+        else if (loan.financeType === 'monthly') calcEnd.setMonth(calcEnd.getMonth() + dur);
+        loan.endDate = calcEnd;
+      }
+    }
+
+    // Status synchronization (map 'closed' -> 'completed' for MongoDB enum safety)
+    const normalizedStatus = status === 'closed' ? 'completed' : status;
+    if (normalizedStatus === 'completed' || normalizedStatus === 'defaulted') {
+      loan.status = normalizedStatus;
+    } else if (loan.remainingBalance === 0 && collected > 0) {
+      loan.status = 'completed';
+    } else {
+      loan.status = computeLoanStatusFromSchedule(loan);
     }
 
     // If borrowerPhoto was updated, sync to customer record
@@ -912,19 +1022,21 @@ export const updateLoan = async (req, res, next) => {
     await loan.save();
 
     await AuditLog.create({
-      userId: req.user._id,
-      userName: req.user.name,
+      userId: req.user?._id || null,
+      userName: req.user?.name || 'Owner',
       action: 'UPDATE_LOAN',
       entity: 'Loan',
       entityId: loan._id.toString(),
       before: {
         principal: before.principal,
         totalPayable: before.totalPayable,
+        fundingSource: before.fundingSource,
         status: before.status,
       },
       after: {
         principal: loan.principal,
         totalPayable: loan.totalPayable,
+        fundingSource: loan.fundingSource,
         status: loan.status,
       },
     });

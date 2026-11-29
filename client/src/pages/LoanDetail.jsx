@@ -96,11 +96,13 @@ export const LoanDetail = ({ loanId, onBack }) => {
   const [holidayModalSubmitting, setHolidayModalSubmitting] = useState(false);
   const [holidayModalError, setHolidayModalError] = useState('');
   const [undoingInstNo, setUndoingInstNo] = useState(null);
+  const [leavingInstNo, setLeavingInstNo] = useState(null);
 
   // Master Collect & Checkbox Selection state
   const [selectedInstNos, setSelectedInstNos] = useState(new Set());
   const [upToDateFilter, setUpToDateFilter] = useState('');
   const [masterCollecting, setMasterCollecting] = useState(false);
+  const [masterLeaving, setMasterLeaving] = useState(false);
   const [collectingInstNo, setCollectingInstNo] = useState(null);
 
   // 8-Second Floating Toast state
@@ -738,6 +740,71 @@ export const LoanDetail = ({ loanId, onBack }) => {
     }
   };
 
+  // 1-Tap Direct Leave on Installment Row (behaves like Direct Collect)
+  const handleDirectLeave = async (inst) => {
+    if (!inst || !loan?._id) return;
+    if (inst.status === 'paid' || inst.status === 'holiday' || inst.status === 'leave') return;
+    const instNo = inst.installmentNo;
+    try {
+      setLeavingInstNo(instNo);
+      const res = await api.recordInstallmentAction(loan._id, {
+        action: 'leave',
+        rescheduleMode: 'leave_append',
+        installmentNo: instNo,
+        reason: '',
+      });
+      if (res?.loan) {
+        setLoan(res.loan);
+      }
+      await fetchLoanData();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('fintrack:data-updated'));
+      }
+      showToast({
+        type: 'single',
+        message: `Installment #${instNo} marked Leave & added at end of schedule / விடுப்பு சேர்க்கப்பட்டது`,
+      });
+    } catch (err) {
+      console.error('Direct leave error:', err);
+      alert(err.message || 'Failed to mark Leave / விடுப்பு பதிய இயலவில்லை');
+    } finally {
+      setLeavingInstNo(null);
+    }
+  };
+
+  const handleMasterLeave = async () => {
+    const eligible = selectedInstallmentsList.filter(
+      (i) => i.status !== 'paid' && i.status !== 'holiday' && i.status !== 'leave' && i.status !== 'missed'
+    );
+    if (eligible.length === 0 || !loan?._id) return;
+    try {
+      setMasterLeaving(true);
+      for (const inst of eligible) {
+        await api.recordInstallmentAction(loan._id, {
+          action: 'leave',
+          rescheduleMode: 'leave_append',
+          installmentNo: inst.installmentNo,
+          reason: '',
+        });
+      }
+      setSelectedInstNos(new Set());
+      await fetchLoanData();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('fintrack:data-updated'));
+      }
+      showToast({
+        type: 'batch',
+        message: `${eligible.length} installment(s) marked Leave & extended / விடுப்பு சேர்க்கப்பட்டது`,
+      });
+    } catch (err) {
+      console.error('Batch leave error:', err);
+      alert(err.message || 'Batch Leave failed / விடுப்பு பதிய இயலவில்லை');
+      await fetchLoanData();
+    } finally {
+      setMasterLeaving(false);
+    }
+  };
+
   // ---------------------------------------------------------------------------
   // FINANCIAL CALCULATIONS & MASTER COLLECT BAR HELPERS
   // ---------------------------------------------------------------------------
@@ -1010,6 +1077,16 @@ export const LoanDetail = ({ loanId, onBack }) => {
 
                 <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-[#EAF5FF] dark:bg-slate-800 text-[#0878D1] dark:text-[#55B8F5] border border-[#D5E9FA] dark:border-slate-700 shrink-0">
                   {loan.financeType}
+                </span>
+
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase border shrink-0 ${
+                    loan.fundingSource === 'hand_cash'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300'
+                      : 'bg-sky-50 text-[#0878D1] border-[#D5E9FA] dark:bg-slate-800 dark:text-[#55B8F5]'
+                  }`}
+                >
+                  {loan.fundingSource === 'hand_cash' ? 'From Hand Cash' : 'From Investment'}
                 </span>
 
                 {overdueCount > 0 && (
@@ -1376,28 +1453,49 @@ export const LoanDetail = ({ loanId, onBack }) => {
             </button>
           </div>
 
-          {/* Green Collect Action Button */}
+          {/* Action Buttons: Leave Selected & Collect Selected */}
           {selectedInstNos.size > 0 && (
-            <button
-              type="button"
-              disabled={masterCollecting}
-              onClick={handleMasterCollect}
-              className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#18A879] hover:bg-[#138861] text-white font-black text-xs sm:text-sm shadow-md shadow-emerald-600/20 flex items-center space-x-2 active:scale-95 transition shrink-0 ml-auto"
-            >
-              {masterCollecting ? (
-                <>
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>Collecting {selectedInstNos.size}...</span>
-                </>
-              ) : (
-                <>
-                  <Check className="w-4 h-4 stroke-[3]" />
-                  <span>
-                    Collect selected · {selectedInstNos.size} · {formatCurrency(totalSelectedAmount)}
-                  </span>
-                </>
-              )}
-            </button>
+            <div className="flex flex-wrap items-center gap-2 ml-auto">
+              <button
+                type="button"
+                disabled={masterLeaving || masterCollecting}
+                onClick={handleMasterLeave}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#EDE9FE] hover:bg-violet-200 text-[#6D28D9] border border-[#7C3AED]/40 font-black text-xs sm:text-sm shadow-xs flex items-center space-x-1.5 active:scale-95 transition shrink-0 disabled:opacity-50"
+              >
+                {masterLeaving ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>Marking Leave...</span>
+                  </>
+                ) : (
+                  <>
+                    <CalendarX2 className="w-4 h-4" />
+                    <span>Leave selected · {selectedInstNos.size}</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={masterCollecting || masterLeaving}
+                onClick={handleMasterCollect}
+                className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#18A879] hover:bg-[#138861] text-white font-black text-xs sm:text-sm shadow-md shadow-emerald-600/20 flex items-center space-x-2 active:scale-95 transition shrink-0 disabled:opacity-50"
+              >
+                {masterCollecting ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>Collecting {selectedInstNos.size}...</span>
+                  </>
+                ) : (
+                  <>
+                    <Check className="w-4 h-4 stroke-[3]" />
+                    <span>
+                      Collect selected · {selectedInstNos.size} · {formatCurrency(totalSelectedAmount)}
+                    </span>
+                  </>
+                )}
+              </button>
+            </div>
           )}
         </div>
       )}
@@ -1434,6 +1532,7 @@ export const LoanDetail = ({ loanId, onBack }) => {
               const isOverdue = !isPaid && !isHoliday && !isMissed && !isLeave && Boolean(effectiveDueStr && effectiveDueStr < todayStr);
               const reasonText = (inst.holiday_reason || inst.holidayReason || '').trim();
               const isUndoing = undoingInstNo === inst.installmentNo;
+              const isLeaving = leavingInstNo === inst.installmentNo;
               const isSelected = selectedInstNos.has(inst.installmentNo);
               const isPendingSync = pendingSyncInstNos.has(inst.installmentNo) || inst.isOffline;
               const isCollecting = collectingInstNo === inst.installmentNo;
@@ -1532,9 +1631,9 @@ export const LoanDetail = ({ loanId, onBack }) => {
                     {!isPaid && !isHoliday && !isLeave && (
                       <button
                         type="button"
-                        disabled={isCollecting}
+                        disabled={isCollecting || isLeaving}
                         onClick={() => handleDirectCollect(inst)}
-                        className="min-h-[40px] px-4 rounded-xl bg-[#18A879] hover:bg-[#138861] text-white font-black text-xs flex items-center space-x-1.5 shadow-xs active:scale-95 transition"
+                        className="min-h-[40px] px-4 rounded-xl bg-[#18A879] hover:bg-[#138861] text-white font-black text-xs flex items-center space-x-1.5 shadow-xs active:scale-95 transition disabled:opacity-50"
                       >
                         {isCollecting ? (
                           <RefreshCw className="w-4 h-4 animate-spin" />
@@ -1542,6 +1641,23 @@ export const LoanDetail = ({ loanId, onBack }) => {
                           <Check className="w-4 h-4 stroke-[3]" />
                         )}
                         <span>Collect {formatCurrency(inst.amount - (inst.paidAmount || 0))}</span>
+                      </button>
+                    )}
+
+                    {!isPaid && !isHoliday && !isLeave && !isMissed && (
+                      <button
+                        type="button"
+                        disabled={isLeaving || isCollecting}
+                        onClick={() => handleDirectLeave(inst)}
+                        title="1-tap Leave / விடுப்பு (skips & adds at end)"
+                        className="min-h-[40px] px-3.5 rounded-xl bg-[#EDE9FE] hover:bg-violet-200/80 text-[#6D28D9] border border-[#7C3AED]/40 font-black text-xs flex items-center space-x-1.5 shadow-2xs active:scale-95 transition disabled:opacity-50"
+                      >
+                        {isLeaving ? (
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <CalendarX2 className="w-3.5 h-3.5" />
+                        )}
+                        <span>Leave</span>
                       </button>
                     )}
 
@@ -1632,6 +1748,7 @@ export const LoanDetail = ({ loanId, onBack }) => {
                   const isOverdue = !isPaid && !isHoliday && !isMissed && !isLeave && Boolean(effectiveDueStr && effectiveDueStr < todayStr);
                   const reasonText = (inst.holiday_reason || inst.holidayReason || '').trim();
                   const isUndoing = undoingInstNo === inst.installmentNo;
+                  const isLeaving = leavingInstNo === inst.installmentNo;
                   const isSelected = selectedInstNos.has(inst.installmentNo);
                   const isPendingSync = pendingSyncInstNos.has(inst.installmentNo) || inst.isOffline;
                   const isCollecting = collectingInstNo === inst.installmentNo;
@@ -1748,9 +1865,9 @@ export const LoanDetail = ({ loanId, onBack }) => {
                           {!isPaid && !isHoliday && !isLeave && (
                             <button
                               type="button"
-                              disabled={isCollecting}
+                              disabled={isCollecting || isLeaving}
                               onClick={() => handleDirectCollect(inst)}
-                              className="bg-[#18A879] hover:bg-[#138861] text-white px-3 py-1.5 rounded-xl text-xs font-black shadow-xs active:scale-95 transition flex items-center space-x-1"
+                              className="bg-[#18A879] hover:bg-[#138861] text-white px-3 py-1.5 rounded-xl text-xs font-black shadow-xs active:scale-95 transition flex items-center space-x-1 disabled:opacity-50"
                             >
                               {isCollecting ? (
                                 <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -1758,6 +1875,23 @@ export const LoanDetail = ({ loanId, onBack }) => {
                                 <Check className="w-3.5 h-3.5 stroke-[3]" />
                               )}
                               <span>Collect</span>
+                            </button>
+                          )}
+
+                          {!isPaid && !isHoliday && !isLeave && !isMissed && (
+                            <button
+                              type="button"
+                              disabled={isLeaving || isCollecting}
+                              onClick={() => handleDirectLeave(inst)}
+                              title="1-tap Leave / விடுப்பு (skips & adds at end)"
+                              className="bg-[#EDE9FE] hover:bg-violet-200/80 text-[#6D28D9] border border-[#7C3AED]/40 px-2.5 py-1.5 rounded-xl text-xs font-black shadow-2xs active:scale-95 transition flex items-center space-x-1 disabled:opacity-50"
+                            >
+                              {isLeaving ? (
+                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <CalendarX2 className="w-3.5 h-3.5" />
+                              )}
+                              <span>Leave</span>
                             </button>
                           )}
 
@@ -2501,8 +2635,19 @@ export const LoanDetail = ({ loanId, onBack }) => {
       {showEditModal && (
         <EditLoanModal
           loan={loan}
+          customer={customer}
           onClose={() => setShowEditModal(false)}
-          onSuccess={() => fetchLoanData()}
+          onSuccess={async () => {
+            setShowEditModal(false);
+            await fetchLoanData();
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('fintrack:data-updated'));
+            }
+            showToast({
+              type: 'single',
+              message: 'Loan terms updated / கடன் விவரங்கள் புதுப்பிக்கப்பட்டன',
+            });
+          }}
         />
       )}
 

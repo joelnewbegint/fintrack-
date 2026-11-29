@@ -370,22 +370,25 @@ const startServer = async () => {
   try {
     await connectDB();
 
-    // Ensure default settings exist if clean database
-    const settingsCount = await (await import('./models/Settings.js')).default.countDocuments();
-    if (settingsCount === 0) {
-      const Settings = (await import('./models/Settings.js')).default;
+    // Ensure default settings exist if clean database & migrate legacy Coimbatore address
+    const Settings = (await import('./models/Settings.js')).default;
+    const settingsDoc = await Settings.findOne({});
+    if (!settingsDoc) {
       await Settings.create({
         businessName: "VK BANKER'S & FINANCE",
         businessNameTamil: 'வி.கே. பேங்கர்ஸ் & பைனான்ஸ்',
         ownerName: 'Vasantha Kumar K',
         phone: '+91 98421 12345',
-        address: '45, Cross Cut Road, Gandhipuram, Coimbatore - 641012, Tamil Nadu',
+        address: 'Madhanur, Tamil Nadu',
         defaultPenaltyPercent: 2,
         graceDays: 1,
         defaultLanguage: 'ta',
         currencySymbol: '₹',
       });
       console.log('🏢 Initialized default business settings (clean database, zero dump data).');
+    } else if (/coimbatore/i.test(settingsDoc.address || '')) {
+      settingsDoc.address = 'Madhanur, Tamil Nadu';
+      await settingsDoc.save();
     }
 
     // Start background cron jobs

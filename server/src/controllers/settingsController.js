@@ -6,6 +6,9 @@ export const getSettings = async (req, res, next) => {
     let settings = await Settings.findOne({});
     if (!settings) {
       settings = await Settings.create({});
+    } else if (/coimbatore/i.test(settings.address || '')) {
+      settings.address = 'Madhanur, Tamil Nadu';
+      await settings.save();
     }
     res.status(200).json({
       success: true,
