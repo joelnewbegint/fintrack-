@@ -58,7 +58,7 @@ export const EditLoanModal = ({
       : Math.round(((Number(loan.principal) || 0) * (Number(loan.interestPercent) || 0)) / 100)
   );
   const [interestType, setInterestType] = useState(loan.interestType || 'deduction');
-  const [fundingSource, setFundingSource] = useState(loan.fundingSource || 'investment');
+  const [fundingSource, setFundingSource] = useState(loan.fundingSource === 'investment' ? 'investment' : (loan.fundingSource || 'hand_cash'));
   const [financeType, setFinanceType] = useState(loan.financeType || 'daily');
   const [duration, setDuration] = useState(loan.duration || 100);
   const [installmentAmount, setInstallmentAmount] = useState(loan.installmentAmount || 200);
@@ -72,6 +72,29 @@ export const EditLoanModal = ({
   const [borrowerPhoto, setBorrowerPhoto] = useState(
     loan.borrowerPhoto || cust.photoUrl || cust.photo || ''
   );
+
+  React.useEffect(() => {
+    if (!loan?._id) return;
+    setPrincipal(loan.principal || 20000);
+    setInterestPercent(loan.interestPercent || 10);
+    setChargeAmount(
+      loan.chargeAmount !== undefined
+        ? loan.chargeAmount
+        : Math.round(((Number(loan.principal) || 0) * (Number(loan.interestPercent) || 0)) / 100)
+    );
+    setInterestType(loan.interestType || 'deduction');
+    setFundingSource(loan.fundingSource === 'investment' ? 'investment' : (loan.fundingSource || 'hand_cash'));
+    setFinanceType(loan.financeType || 'daily');
+    setDuration(loan.duration || 100);
+    setInstallmentAmount(loan.installmentAmount || 200);
+    setStartDate(loan.startDate ? formatDateForInput(loan.startDate) : formatDateForInput());
+    setStatus(loan.status === 'closed' ? 'completed' : (loan.status || 'active'));
+    setNotes(loan.notes || '');
+    setBorrowerPhoto(loan.borrowerPhoto || cust.photoUrl || cust.photo || '');
+    setError('');
+    setSavedSuccess(false);
+    setSavedUpdatedLoan(null);
+  }, [loan?._id]);
 
   // UI state
   const [photoError, setPhotoError] = useState('');

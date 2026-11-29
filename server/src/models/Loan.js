@@ -215,7 +215,9 @@ const loanSchema = new mongoose.Schema(
 );
 
 // Compound indexes for high-speed dashboard and reporting queries
-loanSchema.index({ status: 1, financeType: 1 });
+loanSchema.index({ createdAt: -1 });
+loanSchema.index({ status: 1, createdAt: -1 });
+loanSchema.index({ status: 1, financeType: 1, createdAt: -1 });
 loanSchema.index({ customerId: 1, status: 1 });
 loanSchema.index({ 'schedule.dueDate': 1, 'schedule.status': 1 });
 

@@ -11,7 +11,7 @@ export const GlassCard = ({
   delay = 0,
   ...props
 }) => {
-  const baseClasses = `glass rounded-2xl p-5 relative overflow-hidden transition-all duration-300 ${
+  const baseClasses = `glass rounded-2xl p-5 relative overflow-hidden transition-[transform,box-shadow] duration-150 ${
     hover ? 'glass-hover cursor-pointer' : ''
   } ${
     glow ? 'ring-2 ring-sky-400/40 shadow-lg shadow-sky-500/20' : ''

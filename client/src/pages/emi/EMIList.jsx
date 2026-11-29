@@ -93,7 +93,10 @@ export const EMIList = ({
   };
 
   useEffect(() => {
-    fetchLoans();
+    const timer = setTimeout(() => {
+      fetchLoans();
+    }, search ? 250 : 0);
+    return () => clearTimeout(timer);
   }, [activeTab, search, areaFilter]);
 
   useEffect(() => {

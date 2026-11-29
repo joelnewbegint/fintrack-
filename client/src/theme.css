@@ -24,8 +24,8 @@
   --lg-glass-radius: 16px;
   --lg-input-radius: 12px;
   --lg-pill-radius: 999px;
-  --lg-glass-shadow: 0 8px 32px rgba(139, 123, 208, 0.12);
-  --lg-glass-blur: blur(18px) saturate(140%);
+  --lg-glass-shadow: 0 8px 28px rgba(139, 123, 208, 0.10);
+  --lg-glass-blur: none;
 
   /* Primary Interactive Action (#8B7BD0 / hover #7867C2 / pressed #6B5BB5) */
   --lg-primary: #8B7BD0;
@@ -100,7 +100,7 @@
   overflow-x: hidden;
 }
 
-/* Ambient Drifting Blurred Blobs (Fixed Backdrop, 30s smooth alternate drift) */
+/* Ambient Soft Radial Blobs (Static, Zero GPU Blur Filter) */
 [data-theme="lavender-glass"] body::before,
 [data-theme="lavender-glass"] body::after {
   content: '';
@@ -108,10 +108,7 @@
   border-radius: 50%;
   pointer-events: none;
   z-index: 0;
-  filter: blur(60px);
-  -webkit-filter: blur(60px);
-  opacity: 0.82;
-  will-change: transform;
+  opacity: 0.72;
 }
 
 /* Blob 1: Lavender (Top Right) */
@@ -120,8 +117,7 @@
   right: -80px;
   width: 540px;
   height: 540px;
-  background: radial-gradient(circle, var(--lg-blob-lavender) 0%, rgba(227, 219, 244, 0.25) 70%, transparent 100%);
-  animation: lg-drift-lavender 30s ease-in-out infinite alternate;
+  background: radial-gradient(circle, var(--lg-blob-lavender) 0%, rgba(227, 219, 244, 0.22) 55%, transparent 72%);
 }
 
 /* Blob 2: Cream Sky-Blue + Cream Glow (Bottom Left) */
@@ -130,8 +126,7 @@
   left: -100px;
   width: 620px;
   height: 620px;
-  background: radial-gradient(circle, var(--lg-blob-sky) 0%, rgba(207, 230, 242, 0.3) 50%, var(--lg-blob-cream) 80%, transparent 100%);
-  animation: lg-drift-sky 30s ease-in-out infinite alternate-reverse;
+  background: radial-gradient(circle, var(--lg-blob-sky) 0%, rgba(207, 230, 242, 0.26) 45%, var(--lg-blob-cream) 65%, transparent 75%);
 }
 
 @keyframes lg-drift-lavender {

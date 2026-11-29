@@ -19,7 +19,7 @@ import {
   ChevronRight,
   TrendingUp,
   X,
-  CreditCard,
+  Pencil,
   CheckCircle2,
   Receipt,
   Info,
@@ -28,7 +28,7 @@ import {
   ShieldAlert,
   Archive,
 } from 'lucide-react';
-import PaymentModal from '../components/common/PaymentModal';
+import EditLoanModal from '../components/common/EditLoanModal';
 
 // Animated CountUp Hook/Component respecting prefers-reduced-motion
 const CountUpNumber = ({ end, duration = 750, isCurrency = false }) => {
@@ -156,12 +156,14 @@ export const SchemeLoansPage = ({
   // Popup Modal states
   const [breakdownMetric, setBreakdownMetric] = useState(null);
   const [breakdownSearch, setBreakdownSearch] = useState('');
-  const [payLoanItem, setPayLoanItem] = useState(null);
+  const [editingLoan, setEditingLoan] = useState(null);
 
   // Fetch summary metrics & active loans from dedicated backend aggregation
-  const fetchSchemeFinancials = async () => {
+  const fetchSchemeFinancials = async (isBackground = false) => {
     try {
-      setLoading(true);
+      if (!isBackground && activeLoans.length === 0) {
+        setLoading(true);
+      }
       const res = await api.getLoanSummary(normalizedScheme);
       if (res?.success) {
         setSummaryData(res);
@@ -177,8 +179,15 @@ export const SchemeLoansPage = ({
   };
 
   useEffect(() => {
-    fetchSchemeFinancials();
-  }, [normalizedScheme]);
+    fetchSchemeFinancials(false);
+    const handleSyncUpdate = () => {
+      if (!editingLoan) {
+        fetchSchemeFinancials(true);
+      }
+    };
+    window.addEventListener('fintrack:data-updated', handleSyncUpdate);
+    return () => window.removeEventListener('fintrack:data-updated', handleSyncUpdate);
+  }, [normalizedScheme, editingLoan]);
 
   // Financial values from aggregated summary
   const summary = summaryData?.summary || {
@@ -672,7 +681,16 @@ export const SchemeLoansPage = ({
 
                       {/* Principal */}
                       <td className="px-4 py-3.5 text-right font-bold text-slate-800 dark:text-white whitespace-nowrap">
-                        {formatCurrency(loan.principal)}
+                        <div>{formatCurrency(loan.principal)}</div>
+                        <span
+                          className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[9px] font-black uppercase border ${
+                            loan.fundingSource === 'hand_cash'
+                              ? 'bg-emerald-50 text-[#18A879] border-emerald-200'
+                              : 'bg-[#EAF5FF] text-[#0878D1] border-[#D5E9FA]'
+                          }`}
+                        >
+                          {loan.fundingSource === 'hand_cash' ? 'From Hand Cash' : 'From Investment'}
+                        </span>
                       </td>
 
                       {/* Interest */}
@@ -714,15 +732,16 @@ export const SchemeLoansPage = ({
                       <td className="px-4 py-3.5 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-center space-x-1.5">
                           <button
-                            onClick={() => setPayLoanItem(loan)}
-                            className="px-2.5 py-1 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition shadow-xs flex items-center space-x-1"
-                            title="Collect Payment"
+                            type="button"
+                            onClick={() => setEditingLoan(loan)}
+                            className="p-1.5 rounded-lg text-amber-600 bg-amber-50 hover:bg-amber-100 border border-amber-200 dark:bg-amber-950/50 dark:border-amber-800/60 dark:text-amber-400 transition active:scale-95"
+                            title={lang === 'ta' ? 'கடனைத் திருத்து / Edit Loan' : 'Edit Loan Terms'}
                           >
-                            <CreditCard className="w-3 h-3" />
-                            <span>{lang === 'ta' ? 'வசூல்' : 'Pay'}</span>
+                            <Pencil className="w-3.5 h-3.5" />
                           </button>
 
                           <button
+                            type="button"
                             onClick={() => onViewLoan && onViewLoan(loan._id || loan.clientId || loan.loanNo)}
                             className="p-1.5 rounded-lg text-slate-500 hover:text-sky-600 hover:bg-sky-50 dark:hover:bg-slate-800 transition"
                             title="View Full Details"
@@ -862,14 +881,24 @@ export const SchemeLoansPage = ({
         </div>
       )}
 
-      {/* 6. QUICK PAYMENT MODAL REUSING EXISTING LOGIC */}
-      {payLoanItem && (
-        <PaymentModal
-          loan={payLoanItem}
-          onClose={() => setPayLoanItem(null)}
-          onSuccess={() => {
-            setPayLoanItem(null);
-            fetchSchemeFinancials();
+      {/* 6. EDIT LOAN TERMS MODAL WIRED TO PENCIL BUTTON */}
+      {editingLoan && (
+        <EditLoanModal
+          isOpen={Boolean(editingLoan)}
+          loan={editingLoan}
+          customer={editingLoan.customerId}
+          onClose={() => setEditingLoan(null)}
+          onSuccess={(updatedLoan) => {
+            if (updatedLoan?._id) {
+              setActiveLoans((prev) =>
+                prev.map((l) => (l._id === updatedLoan._id ? { ...l, ...updatedLoan } : l))
+              );
+            }
+            setEditingLoan(null);
+            fetchSchemeFinancials(true);
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('fintrack:data-updated'));
+            }
           }}
         />
       )}

@@ -147,29 +147,37 @@ export const LoanDetail = ({ loanId, onBack }) => {
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
-  // Monitor offline queue for pending sync badges
+  // Monitor offline queue for pending sync badges (only update state if contents changed)
   useEffect(() => {
     let isMounted = true;
     const checkOffline = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       try {
         const q = await getSyncQueue();
         if (!isMounted) return;
-        const set = new Set();
+        const nextArr = [];
         q.forEach((item) => {
-          if (item.endpoint === '/api/payments' && item.data?.loanId === loanId) {
-            if (item.data?.installmentNo) {
-              set.add(item.data.installmentNo);
-            }
+          if (item.endpoint === '/api/payments' && item.data?.loanId === loanId && item.data?.installmentNo) {
+            nextArr.push(item.data.installmentNo);
           }
         });
-        setPendingSyncInstNos(set);
+        setPendingSyncInstNos((prev) => {
+          if (prev.size === nextArr.length && nextArr.every((n) => prev.has(n))) {
+            return prev;
+          }
+          return new Set(nextArr);
+        });
       } catch (e) {}
     };
 
     checkOffline();
-    const interval = setInterval(checkOffline, 5000);
+    window.addEventListener('fintrack:data-updated', checkOffline);
+    window.addEventListener('online', checkOffline);
+    const interval = setInterval(checkOffline, 15000);
     return () => {
       isMounted = false;
+      window.removeEventListener('fintrack:data-updated', checkOffline);
+      window.removeEventListener('online', checkOffline);
       clearInterval(interval);
     };
   }, [loanId]);
@@ -1843,7 +1851,7 @@ export const LoanDetail = ({ loanId, onBack }) => {
                               : isMissed
                               ? 'bg-orange-100 text-orange-800 border border-orange-300'
                               : isOverdue
-                              ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 border border-rose-300 animate-pulse'
+                              ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 border border-rose-300'
                               : 'bg-slate-100 text-[#647C95] dark:bg-slate-800 dark:text-slate-300 border border-slate-200'
                           }`}
                         >

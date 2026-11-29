@@ -301,7 +301,8 @@ export const getDashboardStats = async (req, res, next) => {
       .populate('customerId', 'name phone area')
       .populate('loanId', 'loanNo financeType')
       .populate('collectedBy', 'name role')
-      .sort({ createdAt: -1, date: -1 });
+      .sort({ createdAt: -1, date: -1 })
+      .lean();
 
     const todayCollectedAmount = todayPayments.reduce((acc, p) => acc + p.amount, 0);
 
@@ -341,7 +342,10 @@ export const getDashboardStats = async (req, res, next) => {
       status: { $in: ['active', 'overdue'] },
       ...(Object.keys(clientFilter).length > 0 ? clientFilter : {}),
     };
-    const activeLoans = await Loan.find(activeLoanQuery).populate('customerId', 'name phone area photoUrl');
+    const activeLoans = await Loan.find(activeLoanQuery)
+      .select('loanNo customerId customerName customerPhone customerArea financeType principal totalPayable totalCollected remainingBalance duration schedule status updatedAt')
+      .populate('customerId', 'name phone area photoUrl')
+      .lean();
 
     const todayDueList = [];
     const derivedOverdueLoans = [];
@@ -434,7 +438,7 @@ export const getDashboardStats = async (req, res, next) => {
     thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 29);
     thirtyDaysAgo.setHours(0, 0, 0, 0);
 
-    const validLoanIds = (await Loan.find(clientFilter, '_id')).map((l) => l._id);
+    const validLoanIds = await Loan.find(clientFilter).distinct('_id');
 
     const trendAggregate = await Payment.aggregate([
       {

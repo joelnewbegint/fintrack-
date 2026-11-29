@@ -11,6 +11,7 @@ dotenv.config();
 
 import http from 'http';
 import express from 'express';
+import compression from 'compression';
 import { Server as SocketIOServer } from 'socket.io';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -115,7 +116,8 @@ const limiter = rateLimit({
 });
 app.use('/api', limiter);
 
-// Body Parser
+// Body Parser & Gzip Response Compression
+app.use(compression({ threshold: 1024 }));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 

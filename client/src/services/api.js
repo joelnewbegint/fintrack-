@@ -131,138 +131,190 @@ export const setApiBaseUrl = (url) => {
   }
 };
 
+// High-speed in-memory GET deduplication & short-TTL cache (invalidated on every mutation)
+const API_CACHE_TTL_MS = 8000;
+const apiReadCache = new Map();
+const apiInFlight = new Map();
+
+export const clearApiReadCache = () => {
+  apiReadCache.clear();
+  apiInFlight.clear();
+};
+
 // Check if response is valid JSON; returns { ok: true, data } or { ok: false, error, isOffline }
 const safeFetchJson = async (url, options = {}, isRetry = false) => {
-  const { timeoutMs, ...fetchOptions } = options;
+  const { timeoutMs, skipCache, ...fetchOptions } = options;
   const method = (fetchOptions.method || 'GET').toUpperCase();
-  const effectiveTimeout = Number(timeoutMs) || (method === 'GET' ? 25000 : 45000);
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => {
-    try {
-      controller.abort(new Error(`Request timed out after ${Math.round(effectiveTimeout / 1000)}s`));
-    } catch {
-      controller.abort();
-    }
-  }, effectiveTimeout);
 
-  try {
-    const baseUrl = getApiBaseUrl();
-    const fullUrl = url.startsWith('http') ? url : `${baseUrl}${url}`;
+  const baseUrl = getApiBaseUrl();
+  const fullUrl = url.startsWith('http') ? url : `${baseUrl}${url}`;
+  const headers = { ...getHeaders(), ...(fetchOptions.headers || {}) };
 
-    // Always fetch fresh headers directly at request time
-    const headers = { ...getHeaders(), ...(fetchOptions.headers || {}) };
+  const isCacheableGet =
+    method === 'GET' &&
+    !skipCache &&
+    !isRetry &&
+    !fetchOptions.signal &&
+    !url.includes('/api/health') &&
+    !url.includes('/api/auth/') &&
+    !url.includes('/api/backup') &&
+    !url.includes('/api/sync/');
 
-    const res = await fetch(fullUrl, {
-      ...fetchOptions,
-      headers,
-      signal: fetchOptions.signal || controller.signal,
-    });
+  const cacheKey = isCacheableGet ? `${headers.Authorization || 'anon'}::${fullUrl}` : '';
 
-    // Central Auth Interceptor: If 401 Unauthorized, attempt refresh once
-    if (res.status === 401 && !isRetry && !url.includes('/api/auth/login') && !url.includes('/api/auth/refresh')) {
-      clearTimeout(timeoutId);
-      try {
-        const isRemembered = localStorage.getItem('fintrack_remember') === 'true';
-        const currentToken = isRemembered
-          ? localStorage.getItem('fintrack_token')
-          : sessionStorage.getItem('fintrack_token');
-        if (currentToken) {
-          const refreshRes = await fetch(`${baseUrl}/api/auth/refresh`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${currentToken}`,
-            },
-            body: JSON.stringify({ token: currentToken }),
-          });
-          const refreshData = await refreshRes.json();
-          if (refreshRes.ok && refreshData.success && refreshData.token) {
-            if (isRemembered) {
-              localStorage.setItem('fintrack_token', refreshData.token);
-              if (refreshData.user) {
-                localStorage.setItem('fintrack_user', JSON.stringify(refreshData.user));
-              }
-            } else {
-              sessionStorage.setItem('fintrack_token', refreshData.token);
-              if (refreshData.user) {
-                sessionStorage.setItem('fintrack_user', JSON.stringify(refreshData.user));
-              }
-            }
-            // Retry the original request once with the new fresh token
-            const retryHeaders = {
-              ...(fetchOptions.headers || {}),
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${refreshData.token}`,
-            };
-            return await safeFetchJson(url, { ...fetchOptions, headers: retryHeaders }, true);
-          }
-        }
-      } catch (refreshErr) {
-        console.warn('Central API token refresh attempt note:', refreshErr);
-      }
-
-      // If refresh failed: notify app & return user-friendly message
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(
-          new CustomEvent('fintrack:session-expired', {
-            detail: { url, message: 'Your session has expired. Please log in again.' },
-          })
-        );
-      }
-      return {
-        ok: false,
-        status: 401,
-        isAuthError: true,
-        error: 'Your session has expired. Please log in again to continue.',
-      };
-    }
-
-    const contentType = res.headers.get('content-type') || '';
-    const text = await res.text();
-
-    if (contentType.includes('application/json') || (text.trim().startsWith('{') && !text.includes('<!DOCTYPE'))) {
-      const json = JSON.parse(text);
-      if (res.ok && json.success !== false) {
-        return { ok: true, data: json, status: res.status };
-      }
-      const detailedError =
-        Array.isArray(json.errors) && json.errors.length > 0
-          ? `${json.message || 'Validation failed'}: ${json.errors.map((e) => e.message).join(', ')}`
-          : json.message;
-      return {
-        ok: false,
-        error: detailedError || `Request failed with status ${res.status}`,
-        status: res.status,
-        isAuthError: res.status === 401,
-      };
-    }
-    // Server returned HTML (e.g. Firebase static hosting or 404/502)
-    return { ok: false, isHtml: true, isOffline: true, status: res.status };
-  } catch (err) {
-    const isAborted =
-      err?.name === 'AbortError' ||
-      controller.signal.aborted ||
-      /aborted/i.test(err?.message || '');
-
-    if (isAborted && !fetchOptions.signal?.aborted) {
-      return {
-        ok: false,
-        isTimeout: true,
-        isOffline: typeof navigator !== 'undefined' ? !navigator.onLine : false,
-        error: `Request timed out after ${Math.round(effectiveTimeout / 1000)}s. Server may be waking up — please try again.`,
-      };
-    }
-
-    return {
-      ok: false,
-      isOffline: true,
-      error: isAborted
-        ? 'Request was cancelled. Please try again.'
-        : (err?.message || 'Network request failed'),
-    };
-  } finally {
-    clearTimeout(timeoutId);
+  if (method !== 'GET') {
+    apiReadCache.clear();
   }
+
+  if (isCacheableGet) {
+    const cached = apiReadCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < API_CACHE_TTL_MS) {
+      return cached.value;
+    }
+    const existingPromise = apiInFlight.get(cacheKey);
+    if (existingPromise) {
+      return existingPromise;
+    }
+  }
+
+  const executeFetch = async () => {
+    const effectiveTimeout = Number(timeoutMs) || (method === 'GET' ? 25000 : 45000);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => {
+      try {
+        controller.abort(new Error(`Request timed out after ${Math.round(effectiveTimeout / 1000)}s`));
+      } catch {
+        controller.abort();
+      }
+    }, effectiveTimeout);
+
+    try {
+      const res = await fetch(fullUrl, {
+        ...fetchOptions,
+        headers,
+        signal: fetchOptions.signal || controller.signal,
+      });
+
+      // Central Auth Interceptor: If 401 Unauthorized, attempt refresh once
+      if (res.status === 401 && !isRetry && !url.includes('/api/auth/login') && !url.includes('/api/auth/refresh')) {
+        clearTimeout(timeoutId);
+        try {
+          const isRemembered = localStorage.getItem('fintrack_remember') === 'true';
+          const currentToken = isRemembered
+            ? localStorage.getItem('fintrack_token')
+            : sessionStorage.getItem('fintrack_token');
+          if (currentToken) {
+            const refreshRes = await fetch(`${baseUrl}/api/auth/refresh`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${currentToken}`,
+              },
+              body: JSON.stringify({ token: currentToken }),
+            });
+            const refreshData = await refreshRes.json();
+            if (refreshRes.ok && refreshData.success && refreshData.token) {
+              if (isRemembered) {
+                localStorage.setItem('fintrack_token', refreshData.token);
+                if (refreshData.user) {
+                  localStorage.setItem('fintrack_user', JSON.stringify(refreshData.user));
+                }
+              } else {
+                sessionStorage.setItem('fintrack_token', refreshData.token);
+                if (refreshData.user) {
+                  sessionStorage.setItem('fintrack_user', JSON.stringify(refreshData.user));
+                }
+              }
+              // Retry the original request once with the new fresh token
+              const retryHeaders = {
+                ...(fetchOptions.headers || {}),
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${refreshData.token}`,
+              };
+              return await safeFetchJson(url, { ...fetchOptions, headers: retryHeaders }, true);
+            }
+          }
+        } catch (refreshErr) {
+          console.warn('Central API token refresh attempt note:', refreshErr);
+        }
+
+        // If refresh failed: notify app & return user-friendly message
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent('fintrack:session-expired', {
+              detail: { url, message: 'Your session has expired. Please log in again.' },
+            })
+          );
+        }
+        return {
+          ok: false,
+          status: 401,
+          isAuthError: true,
+          error: 'Your session has expired. Please log in again to continue.',
+        };
+      }
+
+      const contentType = res.headers.get('content-type') || '';
+      const text = await res.text();
+
+      if (contentType.includes('application/json') || (text.trim().startsWith('{') && !text.includes('<!DOCTYPE'))) {
+        const json = JSON.parse(text);
+        if (res.ok && json.success !== false) {
+          const out = { ok: true, data: json, status: res.status };
+          if (isCacheableGet) {
+            apiReadCache.set(cacheKey, { ts: Date.now(), value: out });
+          }
+          return out;
+        }
+        const detailedError =
+          Array.isArray(json.errors) && json.errors.length > 0
+            ? `${json.message || 'Validation failed'}: ${json.errors.map((e) => e.message).join(', ')}`
+            : json.message;
+        return {
+          ok: false,
+          error: detailedError || `Request failed with status ${res.status}`,
+          status: res.status,
+          isAuthError: res.status === 401,
+        };
+      }
+      // Server returned HTML (e.g. Firebase static hosting or 404/502)
+      return { ok: false, isHtml: true, isOffline: true, status: res.status };
+    } catch (err) {
+      const isAborted =
+        err?.name === 'AbortError' ||
+        controller.signal.aborted ||
+        /aborted/i.test(err?.message || '');
+
+      if (isAborted && !fetchOptions.signal?.aborted) {
+        return {
+          ok: false,
+          isTimeout: true,
+          isOffline: typeof navigator !== 'undefined' ? !navigator.onLine : false,
+          error: `Request timed out after ${Math.round(effectiveTimeout / 1000)}s. Server may be waking up — please try again.`,
+        };
+      }
+
+      return {
+        ok: false,
+        isOffline: true,
+        error: isAborted
+          ? 'Request was cancelled. Please try again.'
+          : (err?.message || 'Network request failed'),
+      };
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  };
+
+  if (isCacheableGet) {
+    const promise = executeFetch().finally(() => {
+      apiInFlight.delete(cacheKey);
+    });
+    apiInFlight.set(cacheKey, promise);
+    return promise;
+  }
+
+  return executeFetch();
 };
 
 export const api = {

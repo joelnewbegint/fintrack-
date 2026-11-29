@@ -65,6 +65,90 @@ import {
   X,
 } from 'lucide-react';
 
+const LiveClockGreeting = React.memo(({ lang }) => {
+  const [hour, setHour] = useState(() => new Date().getHours());
+  useEffect(() => {
+    const id = setInterval(() => {
+      const h = new Date().getHours();
+      setHour((prev) => (prev === h ? prev : h));
+    }, 60000);
+    return () => clearInterval(id);
+  }, []);
+  if (hour < 12) return lang === 'ta' ? 'காலை வணக்கம்' : 'Good morning';
+  if (hour < 17) return lang === 'ta' ? 'மதிய வணக்கம்' : 'Good afternoon';
+  return lang === 'ta' ? 'மாலை வணக்கம்' : 'Good evening';
+});
+
+const LiveClockWidget = React.memo(({ lang, compact = false }) => {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const hoursRaw = now.getHours();
+  const hours12 = (hoursRaw % 12 || 12).toString().padStart(2, '0');
+  const minutes = now.getMinutes().toString().padStart(2, '0');
+  const seconds = now.getSeconds().toString().padStart(2, '0');
+  const ampm = hoursRaw >= 12 ? 'PM' : 'AM';
+  const formattedDate = now.toLocaleDateString(lang === 'ta' ? 'ta-IN' : 'en-IN', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+
+  if (compact) {
+    return (
+      <div className="relative z-10 bg-white/15 border border-white/20 rounded-xl p-3 text-white flex items-center justify-between shadow-inner">
+        <div>
+          <div className="flex items-center space-x-1 text-[10px] text-white/80 font-medium">
+            <Clock className="w-3 h-3 text-[#55B8F5]" />
+            <span>Live time · IST</span>
+          </div>
+          <p className="text-[11px] font-medium text-white/90 mt-0.5">
+            {formattedDate}
+          </p>
+        </div>
+        <div className="flex items-baseline">
+          <span className="text-xl font-black text-white tabular-nums tracking-tight">
+            {hours12}:{minutes}
+          </span>
+          <span className="text-xs font-bold text-white/85 tabular-nums ml-1">
+            {seconds}
+          </span>
+          <span className="px-1.5 py-0.2 rounded bg-white/20 border border-white/30 text-[9px] font-black text-white ml-1.5 uppercase">
+            {ampm}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="bg-white/15 border border-white/25 rounded-2xl p-4 sm:p-5 text-white shadow-inner w-full lg:w-auto lg:min-w-[270px] shrink-0 self-start lg:self-center">
+      <div className="flex items-center space-x-1.5 text-xs text-white/80 font-medium mb-1.5">
+        <Clock className="w-3.5 h-3.5 text-[#55B8F5]" />
+        <span>Live time · IST</span>
+      </div>
+      <div className="flex items-baseline mb-2">
+        <span className="text-3xl sm:text-4xl font-black tracking-tight text-white tabular-nums">
+          {hours12}:{minutes}
+        </span>
+        <span className="text-base sm:text-lg font-bold text-white/85 tabular-nums ml-2">
+          {seconds}
+        </span>
+        <span className="px-2 py-0.5 rounded-lg bg-white/20 border border-white/30 text-xs font-black text-white ml-2.5 uppercase">
+          {ampm}
+        </span>
+      </div>
+      <p className="text-xs sm:text-sm font-medium text-white/90">
+        {formattedDate}
+      </p>
+    </div>
+  );
+});
+
 export const Dashboard = ({
   onSelectFinanceType,
   onViewLoan,
@@ -116,36 +200,6 @@ export const Dashboard = ({
   // Trend Chart State (7D, 14D, 30D & Area vs Bar)
   const [trendDays, setTrendDays] = useState(30);
   const [trendChartType, setTrendChartType] = useState('area');
-
-  // Real-time Live Clock for Hero Banner
-  const [currentDateTime, setCurrentDateTime] = useState(new Date());
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentDateTime(new Date());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const getGreeting = () => {
-    const hour = currentDateTime.getHours();
-    if (hour < 12) return lang === 'ta' ? 'காலை வணக்கம்' : 'Good morning';
-    if (hour < 17) return lang === 'ta' ? 'மதிய வணக்கம்' : 'Good afternoon';
-    return lang === 'ta' ? 'மாலை வணக்கம்' : 'Good evening';
-  };
-
-  const hoursRaw = currentDateTime.getHours();
-  const hours12 = (hoursRaw % 12 || 12).toString().padStart(2, '0');
-  const minutes = currentDateTime.getMinutes().toString().padStart(2, '0');
-  const seconds = currentDateTime.getSeconds().toString().padStart(2, '0');
-  const ampm = hoursRaw >= 12 ? 'PM' : 'AM';
-
-  const formattedDate = currentDateTime.toLocaleDateString(lang === 'ta' ? 'ta-IN' : 'en-IN', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  });
 
   const displayName = user?.name || 'Vasantha Kumar K';
   const roleLabel = user?.role === 'owner' ? (lang === 'ta' ? 'உரிமையாளர்' : 'Owner') : (user?.role || 'Staff');
@@ -257,6 +311,7 @@ export const Dashboard = ({
             ...prev.cards,
             totalCollected: (prev.cards?.totalCollected || 0) + payAmount,
             totalOutstanding: Math.max(0, (prev.cards?.totalOutstanding || 0) - payAmount),
+            netHandCash: (prev.cards?.netHandCash || 0) + payAmount,
           },
         };
       });
@@ -319,6 +374,7 @@ export const Dashboard = ({
             ...prev.cards,
             totalCollected: Math.max(0, (prev.cards?.totalCollected || 0) - payAmount),
             totalOutstanding: (prev.cards?.totalOutstanding || 0) + payAmount,
+            netHandCash: Math.max(0, (prev.cards?.netHandCash || 0) - payAmount),
           },
         };
       });
@@ -478,7 +534,7 @@ export const Dashboard = ({
 
   // Reusable Collection Trend Card with 7D/14D/30D selector & Area/Bar switcher
   const renderCollectionTrendCard = (compact = false) => (
-    <div className="bg-white/75 backdrop-blur-[20px] rounded-3xl p-5 border border-[#D5E9FA] shadow-[0_8px_30px_rgba(8,120,209,0.08)] min-w-0">
+    <div className="bg-white/95 rounded-3xl p-5 border border-[#D5E9FA] shadow-[0_8px_30px_rgba(8,120,209,0.08)] min-w-0">
       {/* Header with Title and Interactive Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
         <div>
@@ -705,7 +761,7 @@ export const Dashboard = ({
 
   // Render the Today's Collection List Component (used in right panel on Laptop, or stacked on Tablet)
   const renderTodayCollectionList = () => (
-    <div className="bg-white/75 backdrop-blur-[20px] rounded-3xl p-5 border border-[#D5E9FA] shadow-[0_8px_30px_rgba(8,120,209,0.08)] space-y-4 min-w-0">
+    <div className="bg-white/95 rounded-3xl p-5 border border-[#D5E9FA] shadow-[0_8px_30px_rgba(8,120,209,0.08)] space-y-4 min-w-0">
       {/* Header with Segmented Switch: Pending vs Completed Collections */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 pb-3 border-b border-[#D5E9FA]">
         <div>
@@ -1001,7 +1057,7 @@ export const Dashboard = ({
           className={`flex items-center space-x-2 px-3.5 py-2 rounded-2xl text-xs font-black transition-all shrink-0 ${
             dashboardView === 'overview'
               ? 'bg-gradient-to-r from-[#0878D1] to-[#064B8E] text-white shadow-md shadow-[#0878D1]/25 ring-1 ring-[#55B8F5]'
-              : 'bg-white/75 backdrop-blur-[20px] text-[#183653] hover:bg-[#EAF5FF] border border-[#D5E9FA]'
+              : 'bg-white/95 text-[#183653] hover:bg-[#EAF5FF] border border-[#D5E9FA]'
           }`}
         >
           <TrendingUp className="w-4 h-4" />
@@ -1013,7 +1069,7 @@ export const Dashboard = ({
           className={`flex items-center space-x-2 px-3.5 py-2 rounded-2xl text-xs font-black transition-all shrink-0 ${
             dashboardView === 'completed'
               ? 'bg-gradient-to-r from-[#18A879] to-[#0878D1] text-white shadow-md shadow-[#18A879]/25 ring-1 ring-[#18A879]'
-              : 'bg-white/75 backdrop-blur-[20px] text-[#183653] hover:bg-[#EAF5FF] border border-[#D5E9FA]'
+              : 'bg-white/95 text-[#183653] hover:bg-[#EAF5FF] border border-[#D5E9FA]'
           }`}
         >
           <CheckCircle2 className="w-4 h-4 text-emerald-400" />
@@ -1022,7 +1078,7 @@ export const Dashboard = ({
 
         <button
           onClick={openClosedAndSettledPage}
-          className="flex items-center space-x-2 px-3.5 py-2 rounded-2xl text-xs font-black transition-all shrink-0 bg-white/75 backdrop-blur-[20px] text-[#183653] hover:bg-[#EAF5FF] border border-[#D5E9FA]"
+          className="flex items-center space-x-2 px-3.5 py-2 rounded-2xl text-xs font-black transition-all shrink-0 bg-white/95 text-[#183653] hover:bg-[#EAF5FF] border border-[#D5E9FA]"
         >
           <Award className="w-4 h-4 text-[#0878D1]" />
           <span>{lang === 'ta' ? 'முடிந்த & தீர்க்கப்பட்டவை' : 'Closed & Settled'} ({cards.completedLoans || completedLoansList.length})</span>
@@ -1261,7 +1317,7 @@ export const Dashboard = ({
 
                   <div className="relative z-10">
                     <p className="text-xs font-medium text-white/90">
-                      {getGreeting()}
+                      <LiveClockGreeting lang={lang} />
                     </p>
                     <h2 className="text-xl font-extrabold text-white tracking-tight mt-0.5 mb-1 leading-tight">
                       {displayName}
@@ -1274,28 +1330,7 @@ export const Dashboard = ({
                   </div>
 
                   {/* Mobile Live Time IST Compact Widget */}
-                  <div className="relative z-10 bg-white/15 backdrop-blur-md border border-white/20 rounded-xl p-3 text-white flex items-center justify-between shadow-inner">
-                    <div>
-                      <div className="flex items-center space-x-1 text-[10px] text-white/80 font-medium">
-                        <Clock className="w-3 h-3 text-[#55B8F5]" />
-                        <span>Live time · IST</span>
-                      </div>
-                      <p className="text-[11px] font-medium text-white/90 mt-0.5">
-                        {formattedDate}
-                      </p>
-                    </div>
-                    <div className="flex items-baseline">
-                      <span className="text-xl font-black text-white tabular-nums tracking-tight">
-                        {hours12}:{minutes}
-                      </span>
-                      <span className="text-xs font-bold text-white/85 tabular-nums ml-1">
-                        {seconds}
-                      </span>
-                      <span className="px-1.5 py-0.2 rounded bg-white/20 border border-white/30 text-[9px] font-black text-white ml-1.5 uppercase">
-                        {ampm}
-                      </span>
-                    </div>
-                  </div>
+                  <LiveClockWidget lang={lang} compact={true} />
 
                   {/* Mobile Quick Action Buttons: 2x2 Grid */}
                   <div className="relative z-10 grid grid-cols-2 gap-2 pt-1">
@@ -1375,7 +1410,7 @@ export const Dashboard = ({
                 {/* Available Capital / Investment Card (Minus Loans Disbursed, Add to Lend) */}
                 <div
                   onClick={() => onOpenInvestment && onOpenInvestment()}
-                  className="w-[84%] shrink-0 snap-center bg-white/75 backdrop-blur-[20px] rounded-3xl p-4 border border-[#D5E9FA] shadow-sm cursor-pointer active:scale-98 transition relative overflow-hidden"
+                  className="w-[84%] shrink-0 snap-center bg-white/95 rounded-3xl p-4 border border-[#D5E9FA] shadow-sm cursor-pointer active:scale-98 transition relative overflow-hidden"
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-black text-[#0878D1] uppercase tracking-wide">
@@ -1519,7 +1554,7 @@ export const Dashboard = ({
                 </div>
 
                 {/* 4. Active Interest (Auto-reduces as loans settle) */}
-                <div className="w-[82%] shrink-0 snap-center bg-white/75 backdrop-blur-[20px] rounded-3xl p-4 border border-[#D5E9FA] shadow-sm">
+                <div className="w-[82%] shrink-0 snap-center bg-white/95 rounded-3xl p-4 border border-[#D5E9FA] shadow-sm">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-bold text-[#0878D1] uppercase tracking-wide">
                       {lang === 'ta' ? 'நடப்பு வட்டி (Interest)' : 'Active Interest'}
@@ -1579,7 +1614,7 @@ export const Dashboard = ({
                 </div>
 
                 {/* 7. Total Sum of Interest and Profit */}
-                <div className="w-[82%] shrink-0 snap-center bg-white/75 backdrop-blur-[20px] rounded-3xl p-4 border border-[#D5E9FA] shadow-md bg-gradient-to-br from-[#EAF5FF] via-white/80 to-[#EAF5FF]">
+                <div className="w-[82%] shrink-0 snap-center bg-white/95 rounded-3xl p-4 border border-[#D5E9FA] shadow-md bg-gradient-to-br from-[#EAF5FF] via-white/80 to-[#EAF5FF]">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-bold text-[#0878D1] uppercase tracking-wide">
                       {lang === 'ta' ? 'மொத்த வட்டி & லாபம்' : 'Total Interest & Profit'}
@@ -2064,7 +2099,7 @@ export const Dashboard = ({
                       {/* Greeting & Name */}
                       <div>
                         <p className="text-sm sm:text-base font-medium text-white/90">
-                          {getGreeting()}
+                          <LiveClockGreeting lang={lang} />
                         </p>
                         <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white mt-0.5 mb-1.5">
                           {displayName}
@@ -2092,7 +2127,7 @@ export const Dashboard = ({
                         <button
                           type="button"
                           onClick={onOpenNewCustomer}
-                          className="h-10 px-5 rounded-full bg-white/15 hover:bg-white/25 text-white font-semibold text-xs sm:text-sm border border-white/25 backdrop-blur-md transition-all active:scale-95 flex items-center space-x-2 cursor-pointer"
+                          className="h-10 px-5 rounded-full bg-white/15 hover:bg-white/25 text-white font-semibold text-xs sm:text-sm border border-white/25 transition-all active:scale-95 flex items-center space-x-2 cursor-pointer"
                         >
                           <Users className="w-4 h-4" />
                           <span>{lang === 'ta' ? 'வாடிக்கையாளர்' : 'Customer'}</span>
@@ -2113,7 +2148,7 @@ export const Dashboard = ({
                           <button
                             type="button"
                             onClick={onOpenInvestment || (() => onNavigateTab && onNavigateTab('settings'))}
-                            className="h-10 px-5 rounded-full bg-white/15 hover:bg-white/25 text-white font-semibold text-xs sm:text-sm border border-white/25 backdrop-blur-md transition-all active:scale-95 flex items-center space-x-2 cursor-pointer"
+                            className="h-10 px-5 rounded-full bg-white/15 hover:bg-white/25 text-white font-semibold text-xs sm:text-sm border border-white/25 transition-all active:scale-95 flex items-center space-x-2 cursor-pointer"
                           >
                             <Landmark className="w-4 h-4 text-[#55B8F5]" />
                             <span>{lang === 'ta' ? 'முதலீடு' : 'Investment'}</span>
@@ -2123,26 +2158,7 @@ export const Dashboard = ({
                     </div>
 
                     {/* Right: Live Time IST Glass Card */}
-                    <div className="bg-white/15 backdrop-blur-md border border-white/25 rounded-2xl p-4 sm:p-5 text-white shadow-inner w-full lg:w-auto lg:min-w-[270px] shrink-0 self-start lg:self-center">
-                      <div className="flex items-center space-x-1.5 text-xs text-white/80 font-medium mb-1.5">
-                        <Clock className="w-3.5 h-3.5 text-[#55B8F5]" />
-                        <span>Live time · IST</span>
-                      </div>
-                      <div className="flex items-baseline mb-2">
-                        <span className="text-3xl sm:text-4xl font-black tracking-tight text-white tabular-nums">
-                          {hours12}:{minutes}
-                        </span>
-                        <span className="text-base sm:text-lg font-bold text-white/85 tabular-nums ml-2">
-                          {seconds}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-lg bg-white/20 border border-white/30 text-xs font-black text-white ml-2.5 uppercase">
-                          {ampm}
-                        </span>
-                      </div>
-                      <p className="text-xs sm:text-sm font-medium text-white/90">
-                        {formattedDate}
-                      </p>
-                    </div>
+                    <LiveClockWidget lang={lang} />
                   </div>
                 </div>
               </div>
@@ -2411,7 +2427,7 @@ export const Dashboard = ({
 
               {/* 2.5 Per-Agent Summary Cards for Owners */}
               {isOwner && agentList.length > 0 && (
-                <div className="bg-white/75 backdrop-blur-[20px] rounded-3xl p-5 border border-[#D5E9FA] shadow-[0_8px_30px_rgba(8,120,209,0.08)] space-y-3">
+                <div className="bg-white/95 rounded-3xl p-5 border border-[#D5E9FA] shadow-[0_8px_30px_rgba(8,120,209,0.08)] space-y-3">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center space-x-2">
                       <Users className="w-4 h-4 text-[#0878D1]" />
@@ -2456,7 +2472,7 @@ export const Dashboard = ({
                     {/* Charts Grid */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       {/* Donut Chart: Scheme Distribution */}
-                      <div className="bg-white/75 backdrop-blur-[20px] rounded-3xl p-5 border border-[#D5E9FA] shadow-[0_8px_30px_rgba(8,120,209,0.08)] min-w-0">
+                      <div className="bg-white/95 rounded-3xl p-5 border border-[#D5E9FA] shadow-[0_8px_30px_rgba(8,120,209,0.08)] min-w-0">
                         <h3 className="font-black text-sm text-[#183653] mb-1">
                           {t('financeTypeDistribution')}
                         </h3>
@@ -2484,7 +2500,7 @@ export const Dashboard = ({
                       </div>
 
                       {/* Bar Chart: 6-Month Profit Recovery */}
-                      <div className="bg-white/75 backdrop-blur-[20px] rounded-3xl p-5 border border-[#D5E9FA] shadow-[0_8px_30px_rgba(8,120,209,0.08)] min-w-0">
+                      <div className="bg-white/95 rounded-3xl p-5 border border-[#D5E9FA] shadow-[0_8px_30px_rgba(8,120,209,0.08)] min-w-0">
                         <h3 className="font-black text-sm text-[#183653] mb-1">
                           Monthly Financials (6M)
                         </h3>
@@ -2534,7 +2550,7 @@ export const Dashboard = ({
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {renderCollectionTrendCard(true)}
 
-                    <div className="bg-white/75 backdrop-blur-[20px] rounded-3xl p-5 border border-[#D5E9FA] shadow-[0_8px_30px_rgba(8,120,209,0.08)]">
+                    <div className="bg-white/95 rounded-3xl p-5 border border-[#D5E9FA] shadow-[0_8px_30px_rgba(8,120,209,0.08)]">
                       <h3 className="font-black text-sm text-[#183653] mb-2">
                         {t('financeTypeDistribution')}
                       </h3>
@@ -2593,6 +2609,7 @@ export const Dashboard = ({
                   ...prev.cards,
                   totalCollected: (prev.cards?.totalCollected || 0) + additionalAmount,
                   totalOutstanding: Math.max(0, (prev.cards?.totalOutstanding || 0) - additionalAmount),
+                  netHandCash: (prev.cards?.netHandCash || 0) + additionalAmount,
                 },
               };
             });

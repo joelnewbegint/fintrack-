@@ -223,7 +223,14 @@ export const CustomerModal = ({ customer = null, onClose, onSuccess }) => {
     }
   });
 
-  const [fundingSource, setFundingSource] = useState('investment');
+  const [fundingSource, setFundingSource] = useState(() => {
+    try {
+      const draft = JSON.parse(sessionStorage.getItem(DRAFT_STORAGE_KEY) || '{}');
+      return draft.fundingSource === 'investment' ? 'investment' : 'hand_cash';
+    } catch {
+      return 'hand_cash';
+    }
+  });
 
   const [interestType, setInterestType] = useState(() => {
     try {
@@ -280,6 +287,7 @@ export const CustomerModal = ({ customer = null, onClose, onSuccess }) => {
           financeType,
           duration,
           interestType,
+          fundingSource,
           startDate,
           includeLoan,
         };
@@ -306,6 +314,7 @@ export const CustomerModal = ({ customer = null, onClose, onSuccess }) => {
     financeType,
     duration,
     interestType,
+    fundingSource,
     startDate,
     includeLoan,
   ]);
@@ -535,6 +544,8 @@ export const CustomerModal = ({ customer = null, onClose, onSuccess }) => {
           customerArea: savedCust.area,
           principal: principalNum,
           chargeAmount: chargeAmountNum,
+          interestType,
+          fundingSource,
           disbursedAmount: inHandAmount,
           totalPayable,
           installmentAmount,

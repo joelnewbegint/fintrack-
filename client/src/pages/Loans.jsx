@@ -116,37 +116,18 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
     }
   };
 
-  // Fetch active loans without filter to keep summary cards consistent (excluding closed loans)
-  const fetchSummaryLoans = async () => {
+  // Fetch all active loans once; filters (type/status/source/search) run locally in-memory for instant UI
+  const fetchLoans = async (isBackground = false) => {
     try {
+      if (!isBackground && allLoansSummary.length === 0) {
+        setLoading(true);
+      }
       const res = await api.getLoans({ excludeClosed: true });
       if (res?.success && Array.isArray(res.loans)) {
         const activeOnly = res.loans.filter(
           (l) => l.status !== 'completed' && l.status !== 'closed' && (l.remainingBalance == null || Number(l.remainingBalance) > 0)
         );
         setAllLoansSummary(activeOnly);
-      }
-    } catch (err) {
-      console.warn('Summary loans fetch failed:', err);
-    }
-  };
-
-  // Fetch filtered active loans for table (strictly hiding closed loans)
-  const fetchLoans = async (isBackground = false) => {
-    try {
-      if (!isBackground && loans.length === 0) {
-        setLoading(true);
-      }
-      const res = await api.getLoans({
-        financeType: typeFilter,
-        status: statusFilter,
-        search,
-        excludeClosed: true,
-      });
-      if (res?.success) {
-        const activeOnly = (res.loans || []).filter(
-          (l) => l.status !== 'completed' && l.status !== 'closed' && (l.remainingBalance == null || Number(l.remainingBalance) > 0)
-        );
         setLoans(activeOnly);
       }
     } catch (err) {
@@ -155,6 +136,8 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
       setLoading(false);
     }
   };
+
+  const fetchSummaryLoans = fetchLoans;
 
   const fetchCustomers = async () => {
     try {
@@ -168,20 +151,20 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
   };
 
   useEffect(() => {
+    fetchLoans(false);
     fetchCustomers();
-    fetchSummaryLoans();
     fetchOverallSummary();
     fetchDashboardStats();
   }, []);
 
   useEffect(() => {
-    fetchLoans(false);
     setCurrentPage(1);
+  }, [typeFilter, statusFilter, sourceFilter, search]);
 
+  useEffect(() => {
     const handleSyncUpdate = () => {
       if (!showAddModal && !payLoanItem && !editingLoan && !showFormModal) {
         fetchLoans(true);
-        fetchSummaryLoans();
         fetchOverallSummary();
         fetchDashboardStats();
         fetchCustomers();
@@ -189,7 +172,7 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
     };
     window.addEventListener('fintrack:data-updated', handleSyncUpdate);
     return () => window.removeEventListener('fintrack:data-updated', handleSyncUpdate);
-  }, [typeFilter, statusFilter, search, showAddModal, payLoanItem, editingLoan, showFormModal]);
+  }, [showAddModal, payLoanItem, editingLoan, showFormModal]);
 
   // Click outside listener for overflow action dropdown
   useEffect(() => {
@@ -225,7 +208,15 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOwner]);
 
-  // Helper to resolve customer object from loan
+  const customerMap = useMemo(() => {
+    const map = new Map();
+    customers.forEach((c) => {
+      if (c?._id) map.set(String(c._id), c);
+    });
+    return map;
+  }, [customers]);
+
+  // Helper to resolve customer object from loan in O(1)
   const resolveCustomer = (loan) => {
     if (loan.customerId && typeof loan.customerId === 'object' && loan.customerId.name) {
       return loan.customerId;
@@ -234,9 +225,8 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
       typeof loan.customerId === 'object' && loan.customerId !== null
         ? String(loan.customerId._id || '')
         : String(loan.customerId || '');
-    if (rawCid && customers.length > 0) {
-      const found = customers.find((c) => String(c._id) === rawCid);
-      if (found) return found;
+    if (rawCid && customerMap.has(rawCid)) {
+      return customerMap.get(rawCid);
     }
     if (loan.customerName) {
       return {
@@ -249,13 +239,6 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
       const match = loan.notes.match(/ledger loan for\s+(.+)$/i);
       if (match && match[1]) {
         return { name: match[1].trim(), phone: '', area: '' };
-      }
-      if (customers.length > 0) {
-        const foundByNote = customers.find((c) => {
-          const simple = (c.name || '').toLowerCase().split('(')[0].trim();
-          return simple && loan.notes.toLowerCase().includes(simple);
-        });
-        if (foundByNote) return foundByNote;
       }
     }
     return { name: loan.customerName || 'Borrower / வாடிக்கையாளர்', phone: '', area: '' };
@@ -415,11 +398,25 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
   }, [summarySource]);
 
   const visibleLoans = useMemo(() => {
-    if (sourceFilter === 'all') return loans;
-    return loans.filter(
-      (l) => (l.fundingSource === 'hand_cash' ? 'hand_cash' : 'investment') === sourceFilter
-    );
-  }, [loans, sourceFilter]);
+    const q = search.trim().toLowerCase();
+    return loans.filter((l) => {
+      if (typeFilter && typeFilter !== 'all' && l.financeType !== typeFilter) return false;
+      if (statusFilter && statusFilter !== 'all' && l.status !== statusFilter) return false;
+      if (
+        sourceFilter !== 'all' &&
+        (l.fundingSource === 'hand_cash' ? 'hand_cash' : 'investment') !== sourceFilter
+      ) {
+        return false;
+      }
+      if (q) {
+        const cName = (l.customerId?.name || l.customerName || '').toLowerCase();
+        const cPhone = String(l.customerId?.phone || l.customerPhone || '');
+        const lNo = (l.loanNo || '').toLowerCase();
+        if (!cName.includes(q) && !cPhone.includes(q) && !lNo.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [loans, typeFilter, statusFilter, sourceFilter, search]);
 
   // Pagination calculation
   const totalPages = Math.max(1, Math.ceil(visibleLoans.length / pageSize));
@@ -1852,7 +1849,7 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
           onClose={() => setShowAddModal(false)}
           onSuccess={() => {
             fetchLoans();
-            fetchSummaryLoans();
+            fetchOverallSummary();
           }}
         />
       )}
@@ -1863,7 +1860,7 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
           onClose={() => setPayLoanItem(null)}
           onSuccess={(recordedPayment) => {
             fetchLoans();
-            fetchSummaryLoans();
+            fetchOverallSummary();
             fetchDashboardStats();
             setReceiptPayment(recordedPayment);
           }}
@@ -1897,7 +1894,7 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
         prefillData={selectedFormLoan}
         onLoanCreated={() => {
           fetchLoans();
-          fetchSummaryLoans();
+          fetchOverallSummary();
           fetchCustomers();
         }}
         onClose={() => {
@@ -1917,10 +1914,12 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
               setLoans((prev) =>
                 prev.map((l) => (l._id === updatedLoan._id ? updatedLoan : l))
               );
+              setAllLoansSummary((prev) =>
+                prev.map((l) => (l._id === updatedLoan._id ? updatedLoan : l))
+              );
             } else {
               fetchLoans();
             }
-            fetchSummaryLoans();
             fetchOverallSummary();
             setEditingLoan(null);
           }}

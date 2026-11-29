@@ -45,7 +45,7 @@ export const createLoan = async (req, res, next) => {
     const interestPercentNum = Number(interestPercent) || 0;
     const durationNum = Number(duration);
     const interestType = req.body.interestType || 'deduction';
-    const fundingSource = req.body.fundingSource === 'hand_cash' ? 'hand_cash' : 'investment';
+    const fundingSource = req.body.fundingSource === 'investment' ? 'investment' : 'hand_cash';
 
     const calculatedInterest = Math.round((principalNum * interestPercentNum) / 100);
     const chargeAmountNum = req.body.chargeAmount !== undefined
@@ -357,7 +357,8 @@ async function repairLegacyScheduleIfNeeded(loan) {
 
 export const getLoans = async (req, res, next) => {
   try {
-    const { status, financeType, customerId, search, excludeClosed, view } = req.query;
+    const { status, financeType, customerId, search, excludeClosed, view, compact } = req.query;
+    const isCompact = compact === 'true' || compact === true;
     let query = {};
 
     // Role-based Client / Loan Agent Isolation
@@ -394,14 +395,27 @@ export const getLoans = async (req, res, next) => {
       query.customerId = customerId;
     }
 
-    let loans = await Loan.find(query)
-      .populate('customerId', 'name phone area photoUrl')
-      .sort({ createdAt: -1 });
+    let loansQuery = Loan.find(query);
+    if (isCompact) {
+      loansQuery = loansQuery
+        .select('-schedule -holidays -borrowerPhoto')
+        .populate('customerId', 'name phone area')
+        .sort({ createdAt: -1 })
+        .lean();
+    } else {
+      loansQuery = loansQuery
+        .populate('customerId', 'name phone area photoUrl')
+        .sort({ createdAt: -1 });
+    }
+
+    let loans = await loansQuery;
 
     // Auto-repair any loan whose schedule was split to lower installment amounts by legacy extra-payment logic
-    for (const l of loans) {
-      if (needsLegacyScheduleRepair(l)) {
-        await repairLegacyScheduleIfNeeded(l);
+    if (!isCompact) {
+      for (const l of loans) {
+        if (needsLegacyScheduleRepair(l)) {
+          await repairLegacyScheduleIfNeeded(l);
+        }
       }
     }
 
@@ -489,8 +503,10 @@ export const getLoanSummary = async (req, res, next) => {
     }
 
     const rawLoans = await Loan.find(query)
+      .select('-schedule -holidays')
       .populate('customerId', 'name phone area photoUrl')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
 
     const loans = rawLoans.map((l) => {
       const doc = l.toObject ? l.toObject() : l;
@@ -618,8 +634,10 @@ export const getLoanOverallSummary = async (req, res, next) => {
     }
 
     const rawLoans = await Loan.find(query)
+      .select('-schedule -holidays')
       .populate('customerId', 'name phone area photoUrl')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
 
     const loans = rawLoans.map((l) => {
       const doc = l.toObject ? l.toObject() : l;

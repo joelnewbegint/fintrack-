@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import api from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
@@ -51,12 +51,9 @@ export const Customers = ({ onViewCustomer }) => {
       if (!isBackground && customers.length === 0) {
         setLoading(true);
       }
-      const res = await api.getCustomers({
-        area: selectedArea,
-        search,
-      });
+      const res = await api.getCustomers({});
       if (res.success) {
-        setCustomers(res.customers);
+        setCustomers(res.customers || []);
         setAreas(res.areas || []);
       }
     } catch (err) {
@@ -76,7 +73,21 @@ export const Customers = ({ onViewCustomer }) => {
     };
     window.addEventListener('fintrack:data-updated', handleSyncUpdate);
     return () => window.removeEventListener('fintrack:data-updated', handleSyncUpdate);
-  }, [selectedArea, search, showAddModal, editingCustomer]);
+  }, [showAddModal, editingCustomer]);
+
+  const filteredCustomers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return customers.filter((c) => {
+      if (selectedArea !== 'all' && c.area !== selectedArea) return false;
+      if (q) {
+        const nameMatch = (c.name || '').toLowerCase().includes(q);
+        const phoneMatch = String(c.phone || '').includes(q);
+        const areaMatch = (c.area || '').toLowerCase().includes(q);
+        if (!nameMatch && !phoneMatch && !areaMatch) return false;
+      }
+      return true;
+    });
+  }, [customers, selectedArea, search]);
 
   const handleDelete = async (id, name) => {
     if (window.confirm(`Are you sure you want to delete customer ${name}? All active loans must be cleared first.`)) {
@@ -114,7 +125,7 @@ export const Customers = ({ onViewCustomer }) => {
       </div>
 
       {/* Search and Area Filter Bar */}
-      <div className="bg-white/75 backdrop-blur-[20px] rounded-2xl p-3 sm:p-4 border border-[#D5E9FA] shadow-[0_8px_30px_rgba(8,120,209,0.06)] flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+      <div className="bg-white/95 rounded-2xl p-3 sm:p-4 border border-[#D5E9FA] shadow-[0_8px_30px_rgba(8,120,209,0.06)] flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
         <div className="relative flex-1">
           <SmartNameInput
             value={search}
@@ -147,15 +158,15 @@ export const Customers = ({ onViewCustomer }) => {
       {/* Customers Cards Grid - Generous, perfectly aligned widths */}
       {loading ? (
         <div className="p-12 text-center text-xs text-[#647C95]">Loading customer directory...</div>
-      ) : customers.length === 0 ? (
-        <div className="p-12 text-center text-xs text-[#647C95] bg-white/75 backdrop-blur-[20px] border border-[#D5E9FA] rounded-2xl">No customers found.</div>
+      ) : filteredCustomers.length === 0 ? (
+        <div className="p-12 text-center text-xs text-[#647C95] bg-white/95 border border-[#D5E9FA] rounded-2xl">No customers found.</div>
       ) : (
         <div
           className={`grid ${
             isMobile ? 'grid-cols-1 gap-3.5' : isTablet ? 'grid-cols-2 gap-4' : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5'
           } items-stretch`}
         >
-          {customers.map((c) => {
+          {filteredCustomers.map((c) => {
             const parsed = parseCustomerName(c.name);
             return (
               <div

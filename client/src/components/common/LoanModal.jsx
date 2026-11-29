@@ -70,7 +70,7 @@ export const LoanModal = ({ customers = [], initialCustomerId = '', onClose, onS
   const [interestPercent, setInterestPercent] = useState(10);
   const [chargeAmount, setChargeAmount] = useState(2000);
   const [interestType, setInterestType] = useState('deduction'); // 'deduction' (minus from principal) or 'addon'
-  const [fundingSource, setFundingSource] = useState('investment'); // 'investment' | 'hand_cash'
+  const [fundingSource, setFundingSource] = useState('hand_cash'); // 'investment' | 'hand_cash'
   const [financeType, setFinanceType] = useState('daily');
   const [duration, setDuration] = useState(100);
   const [startDate, setStartDate] = useState(formatDateForInput());
@@ -344,6 +344,7 @@ export const LoanModal = ({ customers = [], initialCustomerId = '', onClose, onS
         chargeAmount: chargeAmountNum,
         interestPercent: interestNum,
         interestType,
+        fundingSource,
         disbursedAmount: inHandAmount,
         totalPayable,
         installmentAmount,
@@ -422,7 +423,7 @@ export const LoanModal = ({ customers = [], initialCustomerId = '', onClose, onS
     setInterestPercent(10);
     setChargeAmount(2000);
     setInterestType('deduction');
-    setFundingSource('investment');
+    setFundingSource('hand_cash');
     setFinanceType('daily');
     setDuration(100);
   };
