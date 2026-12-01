@@ -1636,7 +1636,12 @@ export const api = {
     }
 
     if (!result.ok) {
-      throw new Error(result.error?.message || result.data?.message || 'Failed to save installment action');
+      const errMsg =
+        (typeof result.error === 'string' && result.error.trim()) ||
+        result.error?.message ||
+        result.data?.message ||
+        'Failed to save installment action';
+      throw new Error(errMsg);
     }
 
     return result.data;
@@ -1670,7 +1675,12 @@ export const api = {
     }
 
     if (!result.ok) {
-      throw new Error(result.error?.message || result.data?.message || 'Failed to reverse installment');
+      const errMsg =
+        (typeof result.error === 'string' && result.error.trim()) ||
+        result.error?.message ||
+        result.data?.message ||
+        'Failed to reverse installment';
+      throw new Error(errMsg);
     }
 
     return result.data;

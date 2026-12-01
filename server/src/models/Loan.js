@@ -187,8 +187,12 @@ const loanSchema = new mongoose.Schema(
         },
         type: {
           type: String,
-          enum: ['holiday', 'missed'],
+          enum: ['holiday', 'missed', 'leave'],
           default: 'holiday',
+        },
+        skipOption: {
+          type: String,
+          default: '',
         },
         reason: {
           type: String,

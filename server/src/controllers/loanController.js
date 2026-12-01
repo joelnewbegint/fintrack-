@@ -1380,17 +1380,28 @@ export const recordInstallmentAction = async (req, res, next) => {
     const { id } = req.params;
     const isObjId = mongoose.Types.ObjectId.isValid(id);
     const loan = isObjId
-      ? await Loan.findById(id).populate('customerId')
-      : await Loan.findOne({ $or: [{ clientId: id }, { loanNo: id }] }).populate('customerId');
+      ? await Loan.findById(id)
+      : await Loan.findOne({ $or: [{ clientId: id }, { loanNo: id }] });
 
     if (!loan) {
       return res.status(404).json({ success: false, message: 'Loan not found / கடன் கணக்கு கிடைக்கவில்லை' });
     }
 
+    const safePopulateCustomer = async () => {
+      try {
+        if (loan.customerId && mongoose.Types.ObjectId.isValid(String(loan.customerId._id || loan.customerId))) {
+          await loan.populate('customerId', 'name phone area address photoUrl photo');
+        }
+      } catch (e) {
+        // Keep raw customerId if Customer record is missing or non-ObjectId
+      }
+      return loan;
+    };
+
     await repairLegacyScheduleIfNeeded(loan);
 
     const {
-      action = 'pay', // 'pay' | 'holiday' | 'leave' | 'reverse'
+      action = 'pay', // 'pay' | 'holiday' | 'leave' | 'reverse' | 'undo_holiday_leave'
       installmentNo,
       amount,
       mode = 'cash',
@@ -1400,25 +1411,38 @@ export const recordInstallmentAction = async (req, res, next) => {
       reason = '',
     } = req.body;
 
-    // Helper: find target installment
+    // Safely resolve paidDate (support YYYY-MM-DD, ISO timestamps, or empty)
+    let paymentDate = new Date();
+    if (paidDate) {
+      const normalizedPaid = normalizeDateMidnightUTC(paidDate);
+      if (!Number.isNaN(normalizedPaid.getTime())) {
+        paymentDate = normalizedPaid;
+      }
+    }
+    const paymentDateStr = getISTDateStr(paymentDate) || getISTDateStr(new Date());
+
+    // Helper: find target installment (skip paid/exempt rows unless targeted explicitly)
     let inst = null;
     if (installmentNo !== undefined && installmentNo !== null) {
-      inst = loan.schedule.find((s) => s.installmentNo === Number(installmentNo));
+      inst = loan.schedule.find((s) => Number(s.installmentNo) === Number(installmentNo));
     }
     if (!inst && paidDate) {
-      const pDateStr = new Date(paidDate).toISOString().slice(0, 10);
-      inst = loan.schedule.find((s) => s.dueDate && new Date(s.dueDate).toISOString().slice(0, 10) === pDateStr);
+      const pDateStr = getISTDateStr(paidDate);
+      if (pDateStr) {
+        inst = loan.schedule.find((s) => {
+          const d = getEffectiveDueDate(s);
+          return s.status !== 'paid' && !['holiday', 'leave', 'missed'].includes(s.status) && d && getISTDateStr(d) === pDateStr;
+        });
+      }
     }
     if (!inst) {
-      // Find first unpaid installment
-      inst = loan.schedule.find((s) => s.status !== 'paid');
+      inst = loan.schedule.find((s) => s.status !== 'paid' && !['holiday', 'leave', 'missed'].includes(s.status))
+        || loan.schedule.find((s) => s.status !== 'paid');
     }
 
     if (!inst && action !== 'reverse') {
       return res.status(400).json({ success: false, message: 'No pending installment found for this loan' });
     }
-
-    const paymentDate = paidDate ? new Date(paidDate) : new Date();
 
     // ---------------------------------------------------------------------------
     // ACTION: REVERSE (Correct / undo a previously paid installment)
@@ -1530,10 +1554,9 @@ export const recordInstallmentAction = async (req, res, next) => {
 
       loan.status = loan.remainingBalance <= 0
         ? 'completed'
-        : loan.schedule.some((s) => s.status === 'overdue')
-          ? 'overdue'
-          : 'active';
+        : computeLoanStatusFromSchedule(loan);
 
+      loan.markModified('schedule');
       await loan.save();
 
       try {
@@ -1551,6 +1574,7 @@ export const recordInstallmentAction = async (req, res, next) => {
         });
       } catch (e) {}
 
+      await safePopulateCustomer();
       return res.status(200).json({
         success: true,
         message: 'Installment reversed successfully / தவணை ரத்து செய்யப்பட்டது',
@@ -1631,6 +1655,7 @@ export const recordInstallmentAction = async (req, res, next) => {
       if (maxDate) loan.endDate = maxDate;
       loan.status = computeLoanStatusFromSchedule(loan);
 
+      loan.markModified('schedule');
       await loan.save();
 
       try {
@@ -1653,7 +1678,7 @@ export const recordInstallmentAction = async (req, res, next) => {
         console.warn('AuditLog create warning (undo_holiday_leave):', auditErr.message);
       }
 
-      await loan.populate('customerId', 'name phone area address photoUrl photo');
+      await safePopulateCustomer();
       return res.status(200).json({
         success: true,
         message: `Installment #${inst.installmentNo} restored (${prevStatus} undone).`,
@@ -1698,7 +1723,7 @@ export const recordInstallmentAction = async (req, res, next) => {
             message: 'New due date is required for Holiday.',
           });
         }
-        const parsedNewDue = new Date(reqNewDueDate);
+        const parsedNewDue = normalizeDateMidnightUTC(reqNewDueDate);
         if (Number.isNaN(parsedNewDue.getTime())) {
           return res.status(400).json({
             success: false,
@@ -1735,6 +1760,7 @@ export const recordInstallmentAction = async (req, res, next) => {
         if (maxDate) loan.endDate = maxDate;
         loan.status = computeLoanStatusFromSchedule(loan, nowTime);
 
+        loan.markModified('schedule');
         await loan.save();
 
         try {
@@ -1759,7 +1785,7 @@ export const recordInstallmentAction = async (req, res, next) => {
           console.warn('AuditLog create warning (holiday):', auditErr.message);
         }
 
-        await loan.populate('customerId', 'name phone area address photoUrl photo');
+        await safePopulateCustomer();
         return res.status(200).json({
           success: true,
           message: `Installment #${inst.installmentNo} marked Holiday & moved to ${newDueStr}.`,
@@ -1800,6 +1826,7 @@ export const recordInstallmentAction = async (req, res, next) => {
       loan.endDate = appendedDue;
       loan.status = computeLoanStatusFromSchedule(loan, nowTime);
 
+      loan.markModified('schedule');
       await loan.save();
 
       try {
@@ -1825,7 +1852,7 @@ export const recordInstallmentAction = async (req, res, next) => {
         console.warn('AuditLog create warning (leave):', auditErr.message);
       }
 
-      await loan.populate('customerId', 'name phone area address photoUrl photo');
+      await safePopulateCustomer();
       return res.status(200).json({
         success: true,
         message: `Installment #${inst.installmentNo} marked Leave & installment #${maxInstNo + 1} added at end of schedule.`,
@@ -1849,28 +1876,33 @@ export const recordInstallmentAction = async (req, res, next) => {
 
       const holidayReasonText = noteReason || (modeType === 'holiday' ? 'Shop / Area Holiday / விடுமுறை' : 'Customer Leave / விடுப்பு');
 
+      inst.original_due_date = inst.original_due_date || inst.dueDate;
       inst.status = modeType;
+      inst.holiday_reason = holidayReasonText;
       inst.holidayReason = holidayReasonText;
+      inst.adjusted_by = req.user?.name || String(req.user?._id || 'Owner');
+      inst.adjusted_at = new Date();
 
-      // Handle skip options
       const targetInstNo = inst.installmentNo;
-      const getIntervalMs = (type) => {
-        if (type === 'weekly') return 7 * 24 * 60 * 60 * 1000;
-        if (type === 'monthly') return 30 * 24 * 60 * 60 * 1000;
-        return 24 * 60 * 60 * 1000; // daily
-      };
-      const intervalMs = getIntervalMs(loan.financeType);
 
       if (skipOption === 'move_next' || skipOption === 'extend_end') {
-        // Shift subsequent unpaid installments forward by 1 interval
         for (let i = 0; i < loan.schedule.length; i++) {
           const s = loan.schedule[i];
-          if (s.installmentNo > targetInstNo && s.status !== 'paid') {
-            s.dueDate = new Date(new Date(s.dueDate).getTime() + intervalMs);
+          if (Number(s.installmentNo) > Number(targetInstNo) && s.status !== 'paid') {
+            s.dueDate = computeNextPeriodDueDate(s.dueDate || new Date(), loan.financeType);
+            if (s.original_due_date) {
+              s.original_due_date = computeNextPeriodDueDate(s.original_due_date, loan.financeType);
+            }
+            if (s.rescheduled_due_date) {
+              s.rescheduled_due_date = computeNextPeriodDueDate(s.rescheduled_due_date, loan.financeType);
+            }
           }
         }
-        if (loan.endDate) {
-          loan.endDate = new Date(new Date(loan.endDate).getTime() + intervalMs);
+        const schedMax = getScheduleMaxDueDate(loan.schedule);
+        if (schedMax) {
+          loan.endDate = schedMax;
+        } else if (loan.endDate) {
+          loan.endDate = computeNextPeriodDueDate(loan.endDate, loan.financeType);
         }
       }
 
@@ -1879,7 +1911,8 @@ export const recordInstallmentAction = async (req, res, next) => {
         loan.holidays = [];
       }
       loan.holidays.push({
-        date: paymentDate.toISOString().slice(0, 10),
+        installmentNo: targetInstNo,
+        date: paymentDateStr,
         reason: holidayReasonText,
         type: modeType,
         skipOption,
@@ -1888,11 +1921,13 @@ export const recordInstallmentAction = async (req, res, next) => {
       // Status check (excluding holiday/leave from overdue)
       loan.status = computeLoanStatusFromSchedule(loan);
 
+      loan.markModified('schedule');
+      loan.markModified('holidays');
       await loan.save();
 
       try {
         await AuditLog.create({
-          userId: req.user?._id || 'owner',
+          userId: req.user?._id || null,
           userName: req.user?.name || 'Owner',
           action: modeType === 'holiday' ? 'DECLARE_HOLIDAY' : 'DECLARE_LEAVE',
           entity: 'Loan',
@@ -1900,7 +1935,7 @@ export const recordInstallmentAction = async (req, res, next) => {
           after: {
             loanNo: loan.loanNo,
             installmentNo: targetInstNo,
-            date: paymentDate.toISOString().slice(0, 10),
+            date: paymentDateStr,
             mode: modeType,
             skipOption,
             reason: holidayReasonText,
@@ -1908,6 +1943,7 @@ export const recordInstallmentAction = async (req, res, next) => {
         });
       } catch (e) {}
 
+      await safePopulateCustomer();
       return res.status(200).json({
         success: true,
         message: 'Saved / சேமிக்கப்பட்டது',
@@ -1918,11 +1954,18 @@ export const recordInstallmentAction = async (req, res, next) => {
     // ---------------------------------------------------------------------------
     // ACTION: PAY (With Extra Amount to Principal Rule)
     // ---------------------------------------------------------------------------
-    const payNum = Number(amount);
-    if (isNaN(payNum) || payNum <= 0) {
+    if (inst.status === 'paid') {
       return res.status(400).json({
         success: false,
-        message: 'Payment amount must be greater than 0 / சரியான தொகை தேவை',
+        message: `Installment #${inst.installmentNo} is already paid / இத்தவணை ஏற்கனவே செலுத்தப்பட்டது`,
+      });
+    }
+
+    const payNum = Number(amount);
+    if (isNaN(payNum) || payNum < 1) {
+      return res.status(400).json({
+        success: false,
+        message: 'Payment amount must be at least ₹1 / சரியான தொகை தேவை',
       });
     }
 
@@ -1943,29 +1986,40 @@ export const recordInstallmentAction = async (req, res, next) => {
     }
 
     const createdBy = req.user ? req.user._id : 'owner';
-    const custId = loan.customerId ? (loan.customerId._id || loan.customerId) : req.body.customerId;
+    const custId = (loan.customerId && (loan.customerId._id || loan.customerId)) || req.body.customerId;
+    if (!custId) {
+      return res.status(400).json({
+        success: false,
+        message: 'Customer reference is missing for this loan / வாடிக்கையாளர் தகவல் இல்லை',
+      });
+    }
+
+    const safeMode = String(mode || 'cash').toLowerCase() === 'upi' ? 'upi' : 'cash';
+    const makeReceiptNo = () =>
+      `RCP-${new Date().getFullYear().toString().slice(-2)}-${Math.floor(100000 + Math.random() * 900000)}${Math.floor(10 + Math.random() * 89)}`;
     const createdPayments = [];
 
-    if (payNum <= effectiveInstDue) {
-      // Normal Installment Payment
-      const randomHex = Math.floor(100000 + Math.random() * 900000);
-      const receiptNo = `RCP-${new Date().getFullYear().toString().slice(-2)}-${randomHex}`;
+    const extra = payNum - effectiveInstDue;
+    const canSplit = payNum > effectiveInstDue && effectiveInstDue >= 1 && extra >= 1;
+
+    if (payNum <= effectiveInstDue || !canSplit) {
+      // Single Installment Payment (covers normal pay and cases where split part < ₹1)
       const p1 = await Payment.create({
         clientId: `pay_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
         createdBy,
-        receiptNo,
+        receiptNo: makeReceiptNo(),
         loanId: loan._id,
         customerId: custId,
         amount: payNum,
         date: paymentDate,
-        mode: mode || 'cash',
+        mode: safeMode,
         paymentType: 'Installment',
         collectedBy: req.user?._id || 'owner',
         notes: notes ? `${notes} (Installment #${inst.installmentNo})` : `Installment #${inst.installmentNo} collection`,
       });
       createdPayments.push(p1);
 
-      inst.paidAmount = (inst.paidAmount || 0) + payNum;
+      inst.paidAmount = (Number(inst.paidAmount) || 0) + payNum;
       if (inst.paidAmount >= inst.amount || currentPendingDue - payNum <= 0) {
         inst.status = 'paid';
         inst.paidDate = paymentDate;
@@ -1975,44 +2029,42 @@ export const recordInstallmentAction = async (req, res, next) => {
       }
 
       loan.totalCollected = (Number(loan.totalCollected) || 0) + payNum;
-      loan.remainingBalance = Math.max(0, currentPendingDue - payNum);
+      const newRemainingBalance = Math.max(0, currentPendingDue - payNum);
+      loan.remainingBalance = newRemainingBalance;
+
+      if (payNum > effectiveInstDue) {
+        const baseInstAmt = Math.max(1, Number(loan.installmentAmount) || Number(inst.amount) || 200);
+        rebalanceTailSchedule(loan, baseInstAmt, newRemainingBalance, inst.installmentNo);
+      }
     } else {
       // Extra Amount > Due: Split into Installment + Principal/Extra Payment and deduct BOTH from Pending Due
-      const extra = payNum - effectiveInstDue;
+      const r1 = makeReceiptNo();
+      const p1 = await Payment.create({
+        clientId: `pay_${Date.now()}_${Math.random().toString(36).substring(2, 6)}_inst`,
+        createdBy,
+        receiptNo: r1,
+        loanId: loan._id,
+        customerId: custId,
+        amount: effectiveInstDue,
+        date: paymentDate,
+        mode: safeMode,
+        paymentType: 'Installment',
+        collectedBy: req.user?._id || 'owner',
+        notes: notes ? `${notes} (Installment #${inst.installmentNo})` : `Installment #${inst.installmentNo} collection`,
+      });
+      createdPayments.push(p1);
 
-      // 1. Installment Payment Row
-      const r1Hex = Math.floor(100000 + Math.random() * 900000);
-      const receiptNo1 = `RCP-${new Date().getFullYear().toString().slice(-2)}-${r1Hex}`;
-      if (effectiveInstDue > 0) {
-        const p1 = await Payment.create({
-          clientId: `pay_${Date.now()}_${Math.random().toString(36).substring(2, 6)}_inst`,
-          createdBy,
-          receiptNo: receiptNo1,
-          loanId: loan._id,
-          customerId: custId,
-          amount: effectiveInstDue,
-          date: paymentDate,
-          mode: mode || 'cash',
-          paymentType: 'Installment',
-          collectedBy: req.user?._id || 'owner',
-          notes: notes ? `${notes} (Installment #${inst.installmentNo})` : `Installment #${inst.installmentNo} collection`,
-        });
-        createdPayments.push(p1);
-      }
-
-      // 2. Principal / Extra Payment Row
-      let r2Hex = Math.floor(100000 + Math.random() * 900000);
-      if (r2Hex === r1Hex) r2Hex = r1Hex >= 999999 ? 100000 : r1Hex + 1;
-      const receiptNo2 = `RCP-${new Date().getFullYear().toString().slice(-2)}-${r2Hex}`;
+      let r2 = makeReceiptNo();
+      if (r2 === r1) r2 = `${r1}X`;
       const p2 = await Payment.create({
         clientId: `pay_${Date.now()}_${Math.random().toString(36).substring(2, 6)}_prin`,
         createdBy,
-        receiptNo: receiptNo2,
+        receiptNo: r2,
         loanId: loan._id,
         customerId: custId,
         amount: extra,
         date: paymentDate,
-        mode: mode || 'cash',
+        mode: safeMode,
         paymentType: 'Principal',
         collectedBy: req.user?._id || 'owner',
         notes: notes ? `${notes} (Extra / Principal payment)` : `Extra payment for Installment #${inst.installmentNo}`,
@@ -2041,6 +2093,7 @@ export const recordInstallmentAction = async (req, res, next) => {
       loan.status = computeLoanStatusFromSchedule(loan);
     }
 
+    loan.markModified('schedule');
     await loan.save();
 
     try {
@@ -2061,6 +2114,7 @@ export const recordInstallmentAction = async (req, res, next) => {
       });
     } catch (e) {}
 
+    await safePopulateCustomer();
     res.status(200).json({
       success: true,
       message: 'Saved / சேமிக்கப்பட்டது',
