@@ -1,4 +1,4 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from './context/AuthContext';
 import { useDeviceMode } from './context/DeviceModeContext';
 import Navbar from './components/common/Navbar';
@@ -7,47 +7,40 @@ import BottomNav from './components/common/BottomNav';
 import BackgroundOrbs from './components/common/BackgroundOrbs';
 import FloatingPaymentButton from './components/common/FloatingPaymentButton';
 import MobileMoreSheet from './components/common/MobileMoreSheet';
+import LoanModal from './components/common/LoanModal';
+import PaymentModal from './components/common/PaymentModal';
+import InvestmentModal from './components/common/InvestmentModal';
+import CustomerModal from './components/common/CustomerModal';
+import NotificationModal from './components/common/NotificationModal';
+import WhatsAppHubModal from './components/common/WhatsAppHubModal';
+import LoanApplicationFormModal from './components/common/LoanApplicationFormModal';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
+import Loans from './pages/Loans';
+import SchemeLoansPage from './pages/SchemeLoansPage';
+import ClosedLoansPage from './pages/ClosedLoansPage';
+import LoanDetail from './pages/LoanDetail';
+import Customers from './pages/Customers';
+import CustomerDetail from './pages/CustomerDetail';
+import Payments from './pages/Payments';
+import Investments from './pages/Investments';
+import Expenses from './pages/Expenses';
+import DailyClosing from './pages/DailyClosing';
+import Calendar from './pages/Calendar';
+import Settings from './pages/Settings';
+import Agents from './pages/Agents';
+import OverviewDashboard from './pages/OverviewDashboard';
 import ProtectedRoute from './components/common/ProtectedRoute';
+import EmiLayout from './components/emi/EmiLayout';
+import EMIDashboard from './pages/emi/EMIDashboard';
+import EMIList from './pages/emi/EMIList';
+import EMIDetail from './pages/emi/EMIDetail';
+import EMIReceipts from './pages/emi/EMIReceipts';
+import EMICustomers from './pages/emi/EMICustomers';
+import EMIReports from './pages/emi/EMIReports';
+import NewEMILoanModal from './pages/emi/NewEMILoanModal';
+import CollectEMIModal from './pages/emi/CollectEMIModal';
 import api from './services/api';
-
-const LoanModal = lazy(() => import('./components/common/LoanModal'));
-const PaymentModal = lazy(() => import('./components/common/PaymentModal'));
-const InvestmentModal = lazy(() => import('./components/common/InvestmentModal'));
-const CustomerModal = lazy(() => import('./components/common/CustomerModal'));
-const NotificationModal = lazy(() => import('./components/common/NotificationModal'));
-const WhatsAppHubModal = lazy(() => import('./components/common/WhatsAppHubModal'));
-const LoanApplicationFormModal = lazy(() => import('./components/common/LoanApplicationFormModal'));
-const Loans = lazy(() => import('./pages/Loans'));
-const SchemeLoansPage = lazy(() => import('./pages/SchemeLoansPage'));
-const ClosedLoansPage = lazy(() => import('./pages/ClosedLoansPage'));
-const LoanDetail = lazy(() => import('./pages/LoanDetail'));
-const Customers = lazy(() => import('./pages/Customers'));
-const CustomerDetail = lazy(() => import('./pages/CustomerDetail'));
-const Payments = lazy(() => import('./pages/Payments'));
-const Investments = lazy(() => import('./pages/Investments'));
-const Expenses = lazy(() => import('./pages/Expenses'));
-const DailyClosing = lazy(() => import('./pages/DailyClosing'));
-const Calendar = lazy(() => import('./pages/Calendar'));
-const Settings = lazy(() => import('./pages/Settings'));
-const Agents = lazy(() => import('./pages/Agents'));
-const OverviewDashboard = lazy(() => import('./pages/OverviewDashboard'));
-const EmiLayout = lazy(() => import('./components/emi/EmiLayout'));
-const EMIDashboard = lazy(() => import('./pages/emi/EMIDashboard'));
-const EMIList = lazy(() => import('./pages/emi/EMIList'));
-const EMIDetail = lazy(() => import('./pages/emi/EMIDetail'));
-const EMIReceipts = lazy(() => import('./pages/emi/EMIReceipts'));
-const EMICustomers = lazy(() => import('./pages/emi/EMICustomers'));
-const EMIReports = lazy(() => import('./pages/emi/EMIReports'));
-const NewEMILoanModal = lazy(() => import('./pages/emi/NewEMILoanModal'));
-const CollectEMIModal = lazy(() => import('./pages/emi/CollectEMIModal'));
-
-const PageLoader = () => (
-  <div className="py-16 flex items-center justify-center">
-    <div className="w-8 h-8 border-3 border-sky-500 border-t-transparent rounded-full animate-spin" />
-  </div>
-);
 
 export function App() {
   const { user, loading, isOwner, isLoanAgent, isEmiAgent, isClient } = useAuth();
@@ -543,8 +536,7 @@ export function App() {
 
     return (
       <ProtectedRoute allowedRoles={['owner', 'admin', 'emi_agent']}>
-        <Suspense fallback={<PageLoader />}>
-          <EmiLayout
+        <EmiLayout
             activeEmiTab={activeEmiTab}
             onSelectEmiTab={navigateEmiTab}
             setActiveEmiTab={navigateEmiTab}
@@ -672,7 +664,6 @@ export function App() {
               />
             )}
           </EmiLayout>
-        </Suspense>
       </ProtectedRoute>
     );
   }
@@ -1000,17 +991,19 @@ export function App() {
       )}
 
       {/* EMI Collection Modal */}
-      <CollectEMIModal
-        isOpen={showGlobalEmiPayModal}
-        loanItem={globalEmiPayItem}
-        onClose={() => {
-          setShowGlobalEmiPayModal(false);
-          setGlobalEmiPayItem(null);
-        }}
-        onSuccess={() => {
-          fetchNotificationsCount();
-        }}
-      />
+      {showGlobalEmiPayModal && (
+        <CollectEMIModal
+          isOpen={showGlobalEmiPayModal}
+          loanItem={globalEmiPayItem}
+          onClose={() => {
+            setShowGlobalEmiPayModal(false);
+            setGlobalEmiPayItem(null);
+          }}
+          onSuccess={() => {
+            fetchNotificationsCount();
+          }}
+        />
+      )}
 
       {/* WhatsApp Reminders & Notifications Modals */}
       {showNotifications && (

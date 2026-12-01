@@ -33,8 +33,7 @@ export const EditLoanModal = ({
   onClose,
   onSuccess,
 }) => {
-  if (!loan) return null;
-
+  const safeLoan = loan || {};
   const { isMobile } = useDeviceMode();
   const { lang } = useLanguage();
   const fileInputRef = useRef(null);
@@ -43,35 +42,43 @@ export const EditLoanModal = ({
   const cust =
     customer && typeof customer === 'object' && Object.keys(customer).length > 0
       ? customer
-      : loan.customerId && typeof loan.customerId === 'object'
-      ? loan.customerId
+      : safeLoan.customerId && typeof safeLoan.customerId === 'object'
+      ? safeLoan.customerId
       : {};
 
-  const parsedCustomer = parseCustomerName(cust.name || loan.customerName || 'Borrower');
+  const parsedCustomer = parseCustomerName(cust.name || safeLoan.customerName || 'Borrower');
 
   // Initial form values from existing loan
-  const [principal, setPrincipal] = useState(loan.principal || 20000);
-  const [interestPercent, setInterestPercent] = useState(loan.interestPercent || 10);
+  const [principal, setPrincipal] = useState(safeLoan.principal || 20000);
+  const [interestPercent, setInterestPercent] = useState(safeLoan.interestPercent || 10);
   const [chargeAmount, setChargeAmount] = useState(
-    loan.chargeAmount !== undefined
-      ? loan.chargeAmount
-      : Math.round(((Number(loan.principal) || 0) * (Number(loan.interestPercent) || 0)) / 100)
+    safeLoan.chargeAmount !== undefined
+      ? safeLoan.chargeAmount
+      : Math.round(((Number(safeLoan.principal) || 0) * (Number(safeLoan.interestPercent) || 0)) / 100)
   );
-  const [interestType, setInterestType] = useState(loan.interestType || 'deduction');
-  const [fundingSource, setFundingSource] = useState(loan.fundingSource === 'investment' ? 'investment' : (loan.fundingSource || 'hand_cash'));
-  const [financeType, setFinanceType] = useState(loan.financeType || 'daily');
-  const [duration, setDuration] = useState(loan.duration || 100);
-  const [installmentAmount, setInstallmentAmount] = useState(loan.installmentAmount || 200);
+  const [interestType, setInterestType] = useState(safeLoan.interestType || 'deduction');
+  const [fundingSource, setFundingSource] = useState(safeLoan.fundingSource === 'investment' ? 'investment' : (safeLoan.fundingSource || 'hand_cash'));
+  const [financeType, setFinanceType] = useState(safeLoan.financeType || 'daily');
+  const [duration, setDuration] = useState(safeLoan.duration || 100);
+  const [installmentAmount, setInstallmentAmount] = useState(safeLoan.installmentAmount || 200);
   const [startDate, setStartDate] = useState(
-    loan.startDate ? formatDateForInput(loan.startDate) : formatDateForInput()
+    safeLoan.startDate ? formatDateForInput(safeLoan.startDate) : formatDateForInput()
   );
   const [status, setStatus] = useState(
-    loan.status === 'closed' ? 'completed' : (loan.status || 'active')
+    safeLoan.status === 'closed' ? 'completed' : (safeLoan.status || 'active')
   );
-  const [notes, setNotes] = useState(loan.notes || '');
+  const [notes, setNotes] = useState(safeLoan.notes || '');
   const [borrowerPhoto, setBorrowerPhoto] = useState(
-    loan.borrowerPhoto || cust.photoUrl || cust.photo || ''
+    safeLoan.borrowerPhoto || cust.photoUrl || cust.photo || ''
   );
+
+  // UI state
+  const [photoError, setPhotoError] = useState('');
+  const [isPhotoCompressing, setIsPhotoCompressing] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [savedSuccess, setSavedSuccess] = useState(false);
+  const [savedUpdatedLoan, setSavedUpdatedLoan] = useState(null);
 
   React.useEffect(() => {
     if (!loan?._id) return;
@@ -96,13 +103,7 @@ export const EditLoanModal = ({
     setSavedUpdatedLoan(null);
   }, [loan?._id]);
 
-  // UI state
-  const [photoError, setPhotoError] = useState('');
-  const [isPhotoCompressing, setIsPhotoCompressing] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
-  const [savedSuccess, setSavedSuccess] = useState(false);
-  const [savedUpdatedLoan, setSavedUpdatedLoan] = useState(null);
+  if (!loan || !isOpen) return null;
 
   // Two-way calculation handlers
   const handlePrincipalChange = (val) => {
