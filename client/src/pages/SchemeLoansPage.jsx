@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import api from '../services/api';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
@@ -157,6 +157,8 @@ export const SchemeLoansPage = ({
   const [breakdownMetric, setBreakdownMetric] = useState(null);
   const [breakdownSearch, setBreakdownSearch] = useState('');
   const [editingLoan, setEditingLoan] = useState(null);
+  const editingLoanRef = useRef(null);
+  editingLoanRef.current = editingLoan;
 
   // Fetch summary metrics & active loans from dedicated backend aggregation
   const fetchSchemeFinancials = async (isBackground = false) => {
@@ -181,13 +183,13 @@ export const SchemeLoansPage = ({
   useEffect(() => {
     fetchSchemeFinancials(false);
     const handleSyncUpdate = () => {
-      if (!editingLoan) {
+      if (!editingLoanRef.current) {
         fetchSchemeFinancials(true);
       }
     };
     window.addEventListener('fintrack:data-updated', handleSyncUpdate);
     return () => window.removeEventListener('fintrack:data-updated', handleSyncUpdate);
-  }, [normalizedScheme, editingLoan]);
+  }, [normalizedScheme]);
 
   // Financial values from aggregated summary
   const summary = summaryData?.summary || {
@@ -890,9 +892,17 @@ export const SchemeLoansPage = ({
           onClose={() => setEditingLoan(null)}
           onSuccess={(updatedLoan) => {
             if (updatedLoan?._id) {
+              const isNowClosed =
+                updatedLoan.status === 'completed' ||
+                updatedLoan.status === 'closed' ||
+                (updatedLoan.remainingBalance != null && Number(updatedLoan.remainingBalance) <= 0);
               setActiveLoans((prev) =>
-                prev.map((l) => (l._id === updatedLoan._id ? { ...l, ...updatedLoan } : l))
+                isNowClosed || updatedLoan.financeType !== normalizedScheme
+                  ? prev.filter((l) => l._id !== updatedLoan._id)
+                  : prev.map((l) => (l._id === updatedLoan._id ? { ...l, ...updatedLoan } : l))
               );
+            } else if (editingLoan?._id) {
+              setActiveLoans((prev) => prev.filter((l) => l._id !== editingLoan._id));
             }
             setEditingLoan(null);
             fetchSchemeFinancials(true);
