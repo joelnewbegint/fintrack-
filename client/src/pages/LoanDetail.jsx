@@ -2642,10 +2642,14 @@ export const LoanDetail = ({ loanId, onBack }) => {
 
       {showEditModal && (
         <EditLoanModal
+          isOpen={showEditModal}
           loan={loan}
           customer={customer}
           onClose={() => setShowEditModal(false)}
-          onSuccess={async () => {
+          onSuccess={async (updatedLoan) => {
+            if (updatedLoan?._id && Array.isArray(updatedLoan.schedule)) {
+              setLoan((prev) => ({ ...(prev || {}), ...updatedLoan }));
+            }
             setShowEditModal(false);
             await fetchLoanData();
             if (typeof window !== 'undefined') {

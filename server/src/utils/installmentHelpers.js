@@ -61,24 +61,51 @@ export const isInstallmentOverdue = (inst, refDate = new Date()) => {
 };
 
 /**
+ * Normalizes a date or YYYY-MM-DD string to UTC midnight of its IST calendar date,
+ * preventing off-by-1 day shifts between UTC servers and Asia/Kolkata clients.
+ */
+export const normalizeDateMidnightUTC = (dateInput = new Date()) => {
+  if (typeof dateInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateInput.trim())) {
+    return new Date(`${dateInput.trim()}T00:00:00.000Z`);
+  }
+  const istStr = getISTDateStr(dateInput);
+  if (istStr) {
+    return new Date(`${istStr}T00:00:00.000Z`);
+  }
+  return new Date(`${getISTDateStr(new Date())}T00:00:00.000Z`);
+};
+
+/**
  * Computes the next installment due date (+1 day, +7 days, or +1 month)
- * after `baseDate` according to the loan's financeType.
+ * after `baseDate` according to the loan's financeType using UTC calendar math.
  */
 export const computeNextPeriodDueDate = (baseDate, financeType = 'daily') => {
-  const d = new Date(baseDate || new Date());
+  const d = normalizeDateMidnightUTC(baseDate || new Date());
   if (financeType === 'weekly') {
-    d.setDate(d.getDate() + 7);
+    d.setUTCDate(d.getUTCDate() + 7);
   } else if (financeType === 'monthly') {
-    const origDay = d.getDate();
-    d.setMonth(d.getMonth() + 1);
+    const origDay = d.getUTCDate();
+    d.setUTCMonth(d.getUTCMonth() + 1);
     // Handle end-of-month rollover (e.g., Jan 31 -> Feb 28 instead of Mar 3)
-    if (d.getDate() < origDay) {
-      d.setDate(0);
+    if (d.getUTCDate() < origDay) {
+      d.setUTCDate(0);
     }
   } else {
-    d.setDate(d.getDate() + 1);
+    d.setUTCDate(d.getUTCDate() + 1);
   }
   return d;
+};
+
+/**
+ * Computes the due date for a specific 1-based installment step from `startDate`.
+ */
+export const computeDueDateForStep = (startDate, financeType = 'daily', stepNo = 1) => {
+  let cursor = normalizeDateMidnightUTC(startDate || new Date());
+  const steps = Math.max(1, Number(stepNo) || 1);
+  for (let i = 0; i < steps; i++) {
+    cursor = computeNextPeriodDueDate(cursor, financeType);
+  }
+  return cursor;
 };
 
 /**

@@ -6,10 +6,12 @@ import AuditLog from '../models/AuditLog.js';
 import {
   computeLoanStatusFromSchedule,
   computeNextPeriodDueDate,
+  computeDueDateForStep,
   getEffectiveDueDate,
   getISTDateStr,
   getScheduleMaxDueDate,
   isInstallmentOverdue,
+  normalizeDateMidnightUTC,
 } from '../utils/installmentHelpers.js';
 
 export const createLoan = async (req, res, next) => {
@@ -66,23 +68,14 @@ export const createLoan = async (req, res, next) => {
       ? Number(req.body.installmentAmount)
       : Math.ceil(totalPayable / durationNum);
 
-    const start = startDate ? new Date(startDate) : new Date();
+    const start = normalizeDateMidnightUTC(startDate || new Date());
 
     // Generate schedule
     const schedule = [];
     let currentDueDate = new Date(start);
 
     for (let i = 1; i <= durationNum; i++) {
-      const nextDate = new Date(currentDueDate);
-      if (financeType === 'daily') {
-        nextDate.setDate(nextDate.getDate() + 1);
-      } else if (financeType === 'weekly') {
-        nextDate.setDate(nextDate.getDate() + 7);
-      } else if (financeType === 'monthly') {
-        nextDate.setMonth(nextDate.getMonth() + 1);
-      }
-
-      currentDueDate = nextDate;
+      currentDueDate = computeNextPeriodDueDate(currentDueDate, financeType);
 
       // Adjust last installment for rounding if needed
       let instAmount = installmentAmount;
@@ -858,15 +851,16 @@ export const updateLoan = async (req, res, next) => {
       latePenaltyRate,
     } = req.body;
 
-    const termsChanged =
-      principal !== undefined ||
-      chargeAmount !== undefined ||
-      interestType !== undefined ||
-      financeType !== undefined ||
-      duration !== undefined ||
-      installmentAmount !== undefined ||
-      totalPayable !== undefined ||
-      startDate !== undefined;
+    const beforeStartStr = getISTDateStr(before.startDate);
+    const schemeChanged = financeType !== undefined && financeType !== before.financeType;
+    const financialTermsChanged =
+      (principal !== undefined && Number(principal) !== Number(before.principal)) ||
+      (chargeAmount !== undefined && Number(chargeAmount) !== Number(before.chargeAmount)) ||
+      (interestType !== undefined && interestType !== before.interestType) ||
+      (duration !== undefined && Number(duration) !== Number(before.duration)) ||
+      (installmentAmount !== undefined && Number(installmentAmount) !== Number(before.installmentAmount)) ||
+      (totalPayable !== undefined && Number(totalPayable) !== Number(before.totalPayable)) ||
+      schemeChanged;
 
     if (principal !== undefined) loan.principal = Number(principal);
     if (interestPercent !== undefined) loan.interestPercent = Number(interestPercent);
@@ -910,24 +904,103 @@ export const updateLoan = async (req, res, next) => {
 
     // Dates
     if (startDate) {
-      const parsedStart = new Date(startDate);
+      const parsedStart = normalizeDateMidnightUTC(startDate);
       if (!Number.isNaN(parsedStart.getTime())) {
         loan.startDate = parsedStart;
       }
     }
 
-    // Synchronize repayment schedule cleanly when terms change
-    if (termsChanged && Array.isArray(loan.schedule)) {
-      const baseStart = loan.startDate ? new Date(loan.startDate) : new Date();
+    const afterStartStr = getISTDateStr(loan.startDate);
+    const baseStart = normalizeDateMidnightUTC(loan.startDate || new Date());
+    const fType = loan.financeType || 'daily';
+
+    const firstNonAppended = Array.isArray(loan.schedule)
+      ? loan.schedule.find((s) => !s.appended_for_inst_no)
+      : null;
+    const expectedFirstDue = firstNonAppended
+      ? computeDueDateForStep(baseStart, fType, Number(firstNonAppended.installmentNo) || 1)
+      : computeNextPeriodDueDate(baseStart, fType);
+    const expectedFirstStr = getISTDateStr(expectedFirstDue);
+    const firstCompareRaw = firstNonAppended
+      ? (firstNonAppended.original_due_date || (!firstNonAppended.rescheduled_due_date ? firstNonAppended.dueDate : null))
+      : null;
+    const actualFirstOrigStr = firstCompareRaw ? getISTDateStr(firstCompareRaw) : '';
+    const datesDidChange =
+      beforeStartStr !== afterStartStr ||
+      schemeChanged ||
+      (startDate !== undefined && Boolean(expectedFirstStr && actualFirstOrigStr && actualFirstOrigStr !== expectedFirstStr));
+
+    // Phase 1: Synchronize schedule due dates (including paid/holiday/leave/appended rows) when Start Date or Scheme changes
+    if (datesDidChange && Array.isArray(loan.schedule) && loan.schedule.length > 0) {
+      const todayStr = getISTDateStr(new Date());
+      const sortedAll = [...loan.schedule].sort((a, b) => Number(a.installmentNo) - Number(b.installmentNo));
+      let maxRegularDue = new Date(baseStart);
+
+      for (const row of sortedAll) {
+        if (!row.appended_for_inst_no) {
+          const newBaseDue = computeDueDateForStep(baseStart, fType, Number(row.installmentNo) || 1);
+          const oldBaseRaw = row.original_due_date || row.dueDate || newBaseDue;
+          const oldBaseDue = normalizeDateMidnightUTC(oldBaseRaw);
+          const deltaMs = newBaseDue.getTime() - oldBaseDue.getTime();
+
+          if (row.status === 'holiday' && row.rescheduled_due_date) {
+            row.original_due_date = new Date(newBaseDue);
+            const shiftedResched = normalizeDateMidnightUTC(
+              new Date(normalizeDateMidnightUTC(row.rescheduled_due_date).getTime() + deltaMs)
+            );
+            row.rescheduled_due_date = shiftedResched;
+            row.dueDate = new Date(shiftedResched);
+          } else {
+            row.dueDate = new Date(newBaseDue);
+            if (row.original_due_date) {
+              row.original_due_date = new Date(newBaseDue);
+            }
+            if (row.rescheduled_due_date) {
+              row.rescheduled_due_date = normalizeDateMidnightUTC(
+                new Date(normalizeDateMidnightUTC(row.rescheduled_due_date).getTime() + deltaMs)
+              );
+            }
+          }
+
+          if (newBaseDue.getTime() > maxRegularDue.getTime()) {
+            maxRegularDue = new Date(newBaseDue);
+          }
+        }
+      }
+
+      // Shift appended Leave installments cleanly after the final regular period
+      let extCursor = new Date(maxRegularDue);
+      for (const row of sortedAll) {
+        if (row.appended_for_inst_no) {
+          extCursor = computeNextPeriodDueDate(extCursor, fType);
+          row.dueDate = new Date(extCursor);
+          if (row.original_due_date) {
+            row.original_due_date = new Date(extCursor);
+          }
+        }
+      }
+
+      // Refresh pending vs overdue state for unpaid non-exempt rows
+      for (const row of sortedAll) {
+        if (!['paid', 'partial', 'holiday', 'leave', 'missed'].includes(row.status)) {
+          const effStr = getISTDateStr(row.rescheduled_due_date || row.dueDate);
+          row.status = effStr && effStr < todayStr ? 'overdue' : 'pending';
+        }
+      }
+      loan.markModified('schedule');
+    }
+
+    // Phase 2: Rebuild unpaid schedule amounts / slots only when financial terms or duration changed
+    if (financialTermsChanged && Array.isArray(loan.schedule)) {
       const durNum = Math.max(1, Number(loan.duration) || loan.schedule.length || 1);
       const instAmt = Math.max(1, Number(loan.installmentAmount) || Math.ceil(loan.totalPayable / durNum));
-      const fType = loan.financeType || 'daily';
 
       const preservedRows = loan.schedule
         .filter((s) => s.status === 'paid' || s.status === 'partial' || s.status === 'holiday' || s.status === 'leave' || s.status === 'missed')
         .sort((a, b) => Number(a.installmentNo) - Number(b.installmentNo));
 
       if (preservedRows.length === 0) {
+        const todayStr = getISTDateStr(new Date());
         const rebuilt = [];
         let cursor = new Date(baseStart);
         for (let i = 1; i <= durNum; i++) {
@@ -935,12 +1008,13 @@ export const updateLoan = async (req, res, next) => {
           const rowAmt = i === durNum
             ? Math.max(0, loan.totalPayable - instAmt * (durNum - 1))
             : instAmt;
+          const dueStr = getISTDateStr(cursor);
           rebuilt.push({
             installmentNo: i,
             dueDate: new Date(cursor),
             amount: rowAmt,
             paidAmount: 0,
-            status: 'pending',
+            status: dueStr && dueStr < todayStr ? 'overdue' : 'pending',
             paidDate: null,
           });
         }
@@ -964,8 +1038,12 @@ export const updateLoan = async (req, res, next) => {
           ? 0
           : Math.max(1, Math.ceil(remainingForNewSlots / instAmt));
 
-        const datesDidChange = startDate !== undefined || financeType !== undefined;
-        let cursor = getScheduleMaxDueDate(preservedRows) || new Date(baseStart);
+        let cursor = computeDueDateForStep(baseStart, fType, Math.max(0, maxPreservedNo));
+        if (maxPreservedNo === 0) cursor = new Date(baseStart);
+        const schedMaxPreserved = getScheduleMaxDueDate(preservedRows);
+        if (schedMaxPreserved && schedMaxPreserved.getTime() > cursor.getTime()) {
+          cursor = schedMaxPreserved;
+        }
         const todayStr = getISTDateStr(new Date());
         const tailRows = [];
 
@@ -997,10 +1075,11 @@ export const updateLoan = async (req, res, next) => {
         loan.schedule = [...preservedRows, ...tailRows];
         loan.duration = loan.schedule.length;
       }
+      loan.markModified('schedule');
     }
 
     if (endDate) {
-      const parsedEnd = new Date(endDate);
+      const parsedEnd = normalizeDateMidnightUTC(endDate);
       if (!Number.isNaN(parsedEnd.getTime())) {
         loan.endDate = parsedEnd;
       }
@@ -1009,12 +1088,7 @@ export const updateLoan = async (req, res, next) => {
       if (schedMax) {
         loan.endDate = schedMax;
       } else if (loan.startDate && loan.duration) {
-        const calcEnd = new Date(loan.startDate);
-        const dur = Number(loan.duration);
-        if (loan.financeType === 'daily') calcEnd.setDate(calcEnd.getDate() + dur);
-        else if (loan.financeType === 'weekly') calcEnd.setDate(calcEnd.getDate() + dur * 7);
-        else if (loan.financeType === 'monthly') calcEnd.setMonth(calcEnd.getMonth() + dur);
-        loan.endDate = calcEnd;
+        loan.endDate = computeDueDateForStep(loan.startDate, loan.financeType || 'daily', Number(loan.duration));
       }
     }
 

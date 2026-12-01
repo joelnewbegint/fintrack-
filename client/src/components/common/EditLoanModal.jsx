@@ -101,7 +101,7 @@ export const EditLoanModal = ({
     setError('');
     setSavedSuccess(false);
     setSavedUpdatedLoan(null);
-  }, [loan?._id]);
+  }, [loan?._id, loan?.startDate, loan?.updatedAt]);
 
   if (!loan || !isOpen) return null;
 
@@ -248,12 +248,24 @@ export const EditLoanModal = ({
   // Compute calculated end date
   const calculateEndDate = () => {
     try {
-      const d = new Date(startDate);
+      const normalized = /^\d{4}-\d{2}-\d{2}$/.test(String(startDate || '').trim())
+        ? `${String(startDate).trim()}T00:00:00.000Z`
+        : startDate;
+      const d = new Date(normalized);
       if (isNaN(d.getTime())) return '—';
-      if (financeType === 'daily') d.setDate(d.getDate() + durationNum);
-      else if (financeType === 'weekly') d.setDate(d.getDate() + durationNum * 7);
-      else if (financeType === 'monthly') d.setMonth(d.getMonth() + durationNum);
-      return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+      if (financeType === 'daily') d.setUTCDate(d.getUTCDate() + durationNum);
+      else if (financeType === 'weekly') d.setUTCDate(d.getUTCDate() + durationNum * 7);
+      else if (financeType === 'monthly') {
+        const origDay = d.getUTCDate();
+        d.setUTCMonth(d.getUTCMonth() + durationNum);
+        if (d.getUTCDate() < origDay) d.setUTCDate(0);
+      }
+      return d.toLocaleDateString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
     } catch {
       return '—';
     }

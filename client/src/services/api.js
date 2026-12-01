@@ -1343,6 +1343,39 @@ export const api = {
       const tot = loanData.totalPayable !== undefined ? Number(loanData.totalPayable) : (it === 'deduction' ? p : p + c);
       const collected = Number(existing.totalCollected || 0);
       const rem = Math.max(0, tot - collected);
+      const nextStartStr = loanData.startDate || existing.startDate;
+      const nextFinanceType = loanData.financeType || existing.financeType || 'daily';
+      let nextSchedule = Array.isArray(existing.schedule) ? [...existing.schedule] : [];
+      if (nextSchedule.length > 0 && (loanData.startDate || loanData.financeType)) {
+        const startIso = /^\d{4}-\d{2}-\d{2}$/.test(String(nextStartStr || '').trim())
+          ? `${String(nextStartStr).trim()}T00:00:00.000Z`
+          : nextStartStr;
+        const baseD = new Date(startIso || Date.now());
+        if (!isNaN(baseD.getTime())) {
+          const stepDue = (stepNo) => {
+            const d = new Date(baseD);
+            const steps = Math.max(1, Number(stepNo) || 1);
+            for (let k = 0; k < steps; k++) {
+              if (nextFinanceType === 'weekly') d.setUTCDate(d.getUTCDate() + 7);
+              else if (nextFinanceType === 'monthly') {
+                const origDay = d.getUTCDate();
+                d.setUTCMonth(d.getUTCMonth() + 1);
+                if (d.getUTCDate() < origDay) d.setUTCDate(0);
+              } else d.setUTCDate(d.getUTCDate() + 1);
+            }
+            return d.toISOString();
+          };
+          nextSchedule = nextSchedule.map((row) => {
+            if (row.appended_for_inst_no) return row;
+            const newIso = stepDue(row.installmentNo);
+            return {
+              ...row,
+              dueDate: row.status === 'holiday' && row.rescheduled_due_date ? row.rescheduled_due_date : newIso,
+              ...(row.original_due_date ? { original_due_date: newIso } : {}),
+            };
+          });
+        }
+      }
       const updated = {
         ...existing,
         ...loanData,
@@ -1353,6 +1386,7 @@ export const api = {
         totalPayable: tot,
         remainingBalance: rem,
         balanceAmount: rem,
+        schedule: nextSchedule,
         status: rem === 0 && collected > 0 ? 'completed' : (loanData.status || existing.status),
         updatedAt: new Date().toISOString(),
       };

@@ -39,6 +39,7 @@ export const formatDate = (dateStr) => {
   const d = new Date(dateStr);
   if (isNaN(d.getTime())) return '-';
   return d.toLocaleDateString('en-IN', {
+    timeZone: 'Asia/Kolkata',
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -46,12 +47,24 @@ export const formatDate = (dateStr) => {
 };
 
 /**
- * Format date for input elements: YYYY-MM-DD
+ * Format date for input elements: YYYY-MM-DD (using Asia/Kolkata calendar date)
  */
 export const formatDateForInput = (date = new Date()) => {
+  const formatIST = (dt) =>
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(dt);
+
+  if (!date) return formatIST(new Date());
+  if (typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
+    return date.trim();
+  }
   const d = new Date(date);
-  if (isNaN(d.getTime())) return new Date().toISOString().split('T')[0];
-  return d.toISOString().split('T')[0];
+  if (isNaN(d.getTime())) return formatIST(new Date());
+  return formatIST(d);
 };
 
 /**
