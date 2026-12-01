@@ -10,7 +10,7 @@
  * 5. Automatic cache purge on version updates.
  */
 
-const CACHE_NAME = 'vk-bankers-pwa-v6.0.5';
+const CACHE_NAME = 'vk-bankers-pwa-v6.0.6';
 
 const STATIC_SHELL_ASSETS = [
   '/manifest.webmanifest',

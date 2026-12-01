@@ -1539,11 +1539,21 @@ export const api = {
   },
 
   recordInstallmentAction: async (loanId, data) => {
-    const result = await safeFetchJson(`/api/loans/${loanId}/installment`, {
+    let result = await safeFetchJson(`/api/loans/${loanId}/installment`, {
       method: 'POST',
       headers: getHeaders(),
       body: JSON.stringify(data),
     });
+
+    // Retry once cleanly if Render was restarting / returning a transient 502-504 HTML gateway response
+    if (!result.ok && result.isHtml && (result.status >= 500 || result.status === 0) && navigator.onLine) {
+      await new Promise((r) => setTimeout(r, 2000));
+      result = await safeFetchJson(`/api/loans/${loanId}/installment`, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(data),
+      });
+    }
 
     if (result.ok && result.data?.success) {
       const loans = getStored(STORAGE_KEYS.LOANS, initialLoans);
@@ -1640,7 +1650,9 @@ export const api = {
         (typeof result.error === 'string' && result.error.trim()) ||
         result.error?.message ||
         result.data?.message ||
-        'Failed to save installment action';
+        (result.isHtml
+          ? `Server is temporarily unavailable (HTTP ${result.status || 'gateway'}). Please retry in a few seconds.`
+          : 'Failed to save installment action');
       throw new Error(errMsg);
     }
 
