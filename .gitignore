@@ -35,6 +35,8 @@ Thumbs.db
 .agents/
 skills-lock.json
 backups/
+.local-db/
+server/.local-db/
 *.xlsx
 *.csv
 original_backup_data.csv

@@ -15,6 +15,55 @@ dotenv.config();
 let memServer = null;
 
 export const connectDB = async () => {
+  const useLocalDb =
+    String(process.env.USE_LOCAL_DB || '').toLowerCase() === 'true' &&
+    process.env.NODE_ENV !== 'production';
+
+  if (useLocalDb) {
+    const localUri = process.env.LOCAL_MONGO_URI || 'mongodb://127.0.0.1:27017/fintrack';
+    try {
+      const conn = await mongoose.connect(localUri, {
+        serverSelectionTimeoutMS: 1500,
+      });
+      console.log(`✅ Connected to existing Local MongoDB: ${conn.connection.host}`);
+      return conn;
+    } catch {
+      const fs = await import('fs');
+      const path = await import('path');
+      const { fileURLToPath } = await import('url');
+      const { MongoMemoryServer } = await import('mongodb-memory-server');
+
+      const __dirname = path.dirname(fileURLToPath(import.meta.url));
+      const dbPath = path.resolve(__dirname, '../../.local-db');
+      fs.mkdirSync(dbPath, { recursive: true });
+
+      // Prefer valid workspace-cached mongod binary (>10 MB) over any corrupt global user cache
+      const cacheDir = path.resolve(__dirname, '../../node_modules/.cache/mongodb-memory-server');
+      let systemBinary;
+      if (fs.existsSync(cacheDir)) {
+        const files = fs.readdirSync(cacheDir);
+        const match = files.find((f) => /mongod/i.test(f) && fs.statSync(path.join(cacheDir, f)).size > 10 * 1024 * 1024);
+        if (match) systemBinary = path.join(cacheDir, match);
+      }
+
+      const port = Number(process.env.LOCAL_MONGO_PORT || 27017);
+      console.log(`💾 Starting Persistent Local MongoDB at 127.0.0.1:${port} (${dbPath})...`);
+      memServer = await MongoMemoryServer.create({
+        ...(systemBinary ? { binary: { systemBinary } } : {}),
+        instance: {
+          dbName: 'fintrack',
+          dbPath,
+          storageEngine: 'wiredTiger',
+          port,
+        },
+      });
+      const memUri = memServer.getUri('fintrack');
+      const conn = await mongoose.connect(memUri, { dbName: 'fintrack' });
+      console.log(`✅ Persistent Local MongoDB ready: ${memUri}`);
+      return conn;
+    }
+  }
+
   const uri = process.env.MONGO_URI || process.env.MONGODB_URI || 'mongodb://localhost:27017/fintrack';
 
   try {
