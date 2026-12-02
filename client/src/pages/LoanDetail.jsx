@@ -1450,10 +1450,27 @@ export const LoanDetail = ({ loanId, onBack }) => {
       </div>
 
       {/* =========================================================================
-          2) SUMMARY CARDS (COLLECTED, OVERDUE AMOUNT, NEXT DUE DATE)
+          2) SUMMARY CARDS (PRINCIPAL, COLLECTED, OVERDUE AMOUNT, NEXT DUE DATE)
       ========================================================================= */}
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
-        {/* Card 1: Collected */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+        {/* Card 1: Principal */}
+        <div className="p-3 sm:p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-[#D5E9FA] dark:border-slate-800 shadow-2xs">
+          <span className="text-[10px] text-[#064B8E] dark:text-[#55B8F5] font-bold block uppercase truncate">
+            Principal / அசல்
+          </span>
+          <p className="text-sm sm:text-base font-black text-[#183653] dark:text-white tabular-nums mt-0.5">
+            {formatCurrency(loan.principal || 0)}
+          </p>
+          <p className="text-[10px] text-[#647C95] dark:text-slate-400 truncate mt-0.5 font-medium">
+            {Number(loan.chargeAmount) > 0
+              ? loan.interestType === 'addon'
+                ? `Total: ${formatCurrency(loan.totalPayable || loan.principal)}`
+                : `In-Hand: ${formatCurrency(loan.disbursedAmount ?? Math.max(0, (loan.principal || 0) - (loan.chargeAmount || 0)))}`
+              : `Total: ${formatCurrency(loan.totalPayable || loan.principal || 0)}`}
+          </p>
+        </div>
+
+        {/* Card 2: Collected */}
         <div className="p-3 sm:p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-[#D5E9FA] dark:border-slate-800 shadow-2xs">
           <span className="text-[10px] text-[#18A879] font-bold block uppercase truncate">
             Collected / வரவு
