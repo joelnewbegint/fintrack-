@@ -14,6 +14,8 @@ import WhatsAppPaymentHistoryModal from '../components/common/WhatsAppPaymentHis
 import WhatsAppHubModal from '../components/common/WhatsAppHubModal';
 import LoanApplicationFormModal from '../components/common/LoanApplicationFormModal';
 import EditLoanModal from '../components/common/EditLoanModal';
+import LoanEvidenceSection from '../components/loans/LoanEvidenceSection';
+import { FEATURES } from '../config/featureFlags';
 import { downloadLoanAgreementPDF } from '../utils/loanAgreementPdf';
 import {
   exportLoanHistoryPDF,
@@ -120,6 +122,7 @@ export const LoanDetail = ({ loanId, onBack }) => {
 
   // Offline queue detection
   const [pendingSyncInstNos, setPendingSyncInstNos] = useState(new Set());
+  const [activeSectionTab, setActiveSectionTab] = useState('schedule'); // 'schedule' | 'evidence'
 
   const fetchLoanData = async () => {
     try {
@@ -1510,6 +1513,38 @@ export const LoanDetail = ({ loanId, onBack }) => {
         </div>
       </div>
 
+      {/* Feature-flagged Section Tab Switcher (Schedule | Evidence) */}
+      {FEATURES.EVIDENCE && (
+        <div className="flex items-center space-x-2">
+          <button
+            type="button"
+            onClick={() => setActiveSectionTab('schedule')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-black transition border ${
+              activeSectionTab === 'schedule'
+                ? 'bg-[#0878D1] text-white border-[#0878D1] shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-[#647C95] dark:text-slate-300 border-[#D5E9FA] dark:border-slate-800 hover:bg-[#EAF5FF]'
+            }`}
+          >
+            Repayment Schedule / தவணை அட்டவணை
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSectionTab('evidence')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-black transition border ${
+              activeSectionTab === 'evidence'
+                ? 'bg-[#0878D1] text-white border-[#0878D1] shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-[#647C95] dark:text-slate-300 border-[#D5E9FA] dark:border-slate-800 hover:bg-[#EAF5FF]'
+            }`}
+          >
+            Evidence / ஆவணங்கள்
+          </button>
+        </div>
+      )}
+
+      {FEATURES.EVIDENCE && activeSectionTab === 'evidence' ? (
+        <LoanEvidenceSection parentId={loan._id} />
+      ) : (
+        <>
       {/* =========================================================================
           3) STICKY MASTER COLLECT BAR (STICKY JUST UNDER THE STICKY HEADER)
       ========================================================================= */}
@@ -2066,6 +2101,8 @@ export const LoanDetail = ({ loanId, onBack }) => {
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* =========================================================================
           PENCIL MODAL: UNPAID (CUSTOM/ADVANCE/HOLIDAY/LEAVE) OR PAID (REVERSE/CORRECTION)

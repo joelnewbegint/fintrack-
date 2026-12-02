@@ -5,6 +5,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { useDeviceMode } from '../../context/DeviceModeContext';
 import { usePWA } from '../../context/PWAContext';
 import DisplayModeSwitcher from './DisplayModeSwitcher';
+import { FEATURES } from '../../config/featureFlags';
 import {
   X,
   User,
@@ -27,6 +28,7 @@ import {
   FileText,
   Smartphone,
   Coins,
+  Paperclip,
 } from 'lucide-react';
 
 export const MobileMoreSheet = ({
@@ -336,6 +338,26 @@ export const MobileMoreSheet = ({
                     {lang === 'ta' ? 'முதலீடு / சேமிப்பு' : 'Capital Investments'}
                   </p>
                   <p className="text-[10px] text-slate-400">Owner equity & partner capital</p>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-slate-400" />
+            </button>
+          )}
+
+          {FEATURES.EVIDENCE && (
+            <button
+              onClick={() => handleNav('evidence')}
+              className="w-full min-h-[48px] p-3 rounded-2xl glass hover:bg-sky-50 dark:hover:bg-sky-950/40 border border-sky-100 dark:border-sky-900/40 flex items-center justify-between text-left active:scale-98 transition"
+            >
+              <div className="flex items-center space-x-3">
+                <div className="w-8 h-8 rounded-xl bg-sky-100 dark:bg-sky-950 flex items-center justify-center text-sky-600">
+                  <Paperclip className="w-4 h-4" />
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">
+                    {lang === 'ta' ? 'ஆவணங்கள்' : 'Evidence'}
+                  </p>
+                  <p className="text-[10px] text-slate-400">Loan documents, images & PDFs</p>
                 </div>
               </div>
               <ChevronRight className="w-4 h-4 text-slate-400" />

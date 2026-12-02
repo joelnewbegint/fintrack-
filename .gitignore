@@ -37,6 +37,7 @@ skills-lock.json
 backups/
 .local-db/
 server/.local-db/
+server/evidence/
 *.xlsx
 *.csv
 original_backup_data.csv

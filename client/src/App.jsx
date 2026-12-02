@@ -28,6 +28,8 @@ import Expenses from './pages/Expenses';
 import DailyClosing from './pages/DailyClosing';
 import Calendar from './pages/Calendar';
 import Settings from './pages/Settings';
+import Evidence from './pages/Evidence';
+import { FEATURES } from './config/featureFlags';
 import Agents from './pages/Agents';
 import OverviewDashboard from './pages/OverviewDashboard';
 import ProtectedRoute from './components/common/ProtectedRoute';
@@ -56,6 +58,7 @@ export function App() {
       if (path === '/investments') return 'investments';
       if (path === '/expenses') return 'expenses';
       if (path === '/calendar') return 'calendar';
+      if (path === '/evidence' && FEATURES.EVIDENCE) return 'evidence';
       if (path === '/settings') return 'settings';
       if (path === '/agents') return 'agents';
       if (path === '/loans/closed') return 'closed-loans';
@@ -259,6 +262,9 @@ export function App() {
           setOwnerMode('loans');
         } else if (path === '/calendar') {
           setActiveTab('calendar');
+          setOwnerMode('loans');
+        } else if (path === '/evidence' && FEATURES.EVIDENCE) {
+          setActiveTab('evidence');
           setOwnerMode('loans');
         } else if (path === '/settings') {
           setActiveTab('settings');
@@ -860,6 +866,16 @@ export function App() {
               {activeTab === 'dailyClosing' && <DailyClosing />}
 
               {activeTab === 'calendar' && <Calendar />}
+
+              {FEATURES.EVIDENCE && activeTab === 'evidence' && (
+                <Evidence
+                  onSelectLoan={(id) => {
+                    setSelectedLoanId(id);
+                    setActiveTab('loan-detail');
+                    try { window.history.pushState({}, '', `/loans/${id}`); } catch (e) {}
+                  }}
+                />
+              )}
 
               {activeTab === 'settings' && <Settings />}
 

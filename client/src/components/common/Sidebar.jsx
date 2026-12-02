@@ -3,6 +3,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { useDeviceMode } from '../../context/DeviceModeContext';
 import api from '../../services/api';
+import { FEATURES } from '../../config/featureFlags';
 import {
   LayoutDashboard,
   Users,
@@ -23,6 +24,7 @@ import {
   CalendarRange,
   Clock,
   Archive,
+  Paperclip,
 } from 'lucide-react';
 
 export const Sidebar = ({
@@ -142,6 +144,7 @@ export const Sidebar = ({
       { id: 'payments', en: 'Payments', ta: 'தவணை வசூல்', icon: Receipt },
       { id: 'dailyClosing', en: 'Daily Closing', ta: 'தினசரி கணக்கு', icon: FileText },
       { id: 'calendar', en: 'Calendar', ta: 'நாட்காட்டி', icon: Calendar },
+      ...(FEATURES.EVIDENCE ? [{ id: 'evidence', en: 'Evidence', ta: 'ஆவணங்கள்', icon: Paperclip }] : []),
       { id: 'settings', en: 'Settings', ta: 'அமைப்புகள்', icon: SettingsIcon },
     ];
   } else {
@@ -156,6 +159,7 @@ export const Sidebar = ({
       { id: 'investments', en: 'Investments', ta: 'முதலீடுகள்', icon: TrendingUp },
       { id: 'dailyClosing', en: 'Daily Closing', ta: 'தினசரி கணக்கு', icon: FileText },
       { id: 'calendar', en: 'Calendar', ta: 'நாட்காட்டி', icon: Calendar },
+      ...(FEATURES.EVIDENCE ? [{ id: 'evidence', en: 'Evidence', ta: 'ஆவணங்கள்', icon: Paperclip }] : []),
       { id: 'settings', en: 'Settings', ta: 'அமைப்புகள்', icon: SettingsIcon },
     ];
   }

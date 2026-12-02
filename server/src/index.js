@@ -45,6 +45,9 @@ import dailyClosingRoutes from './routes/dailyClosingRoutes.js';
 import syncRoutes from './routes/syncRoutes.js';
 import backupRoutes from './routes/backup.js';
 import emiRoutes from './routes/emiRoutes.js';
+import evidenceRoutes from './routes/evidenceRoutes.js';
+import { FEATURES } from './config/featureFlags.js';
+import { EVIDENCE_STORAGE_DIR } from './controllers/evidenceController.js';
 
 // WhatsApp Service import
 import { initWhatsApp, getWhatsAppStatus } from './services/whatsapp.service.js';
@@ -355,6 +358,12 @@ app.use('/api/investments', investmentRoutes);
 app.use('/api/expenses', expenseRoutes);
 app.use('/api/backup', backupRoutes);
 app.use('/api/emi', emiRoutes);
+app.use('/api/evidence', evidenceRoutes);
+app.use('/evidence', (req, res, next) => {
+  if (!FEATURES.EVIDENCE) return res.status(404).end();
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  next();
+}, express.static(EVIDENCE_STORAGE_DIR));
 
 // Fallback for unknown routes
 app.use('*', (req, res) => {

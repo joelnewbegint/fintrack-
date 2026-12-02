@@ -3222,6 +3222,42 @@ export const api = {
   getLocalCounts,
   getApiBaseUrl,
   setApiBaseUrl,
+
+  // Evidence feature (additive endpoints)
+  getAllEvidence: async () => {
+    const res = await safeFetchJson('/api/evidence', {
+      headers: getHeaders(),
+    });
+    if (res.ok && res.data?.success) return res.data.items || [];
+    throw new Error(res.error || res.data?.message || 'Failed to load evidence');
+  },
+
+  getEvidence: async (parentId) => {
+    const res = await safeFetchJson(`/api/evidence/${encodeURIComponent(parentId)}`, {
+      headers: getHeaders(),
+    });
+    if (res.ok && res.data?.success) return res.data.items || [];
+    throw new Error(res.error || res.data?.message || 'Failed to load evidence');
+  },
+
+  uploadEvidence: async (parentId, { fileData, fileType, note }) => {
+    const res = await safeFetchJson(`/api/evidence/${encodeURIComponent(parentId)}`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({ fileData, fileType, note }),
+    });
+    if (res.ok && res.data?.success) return res.data.item;
+    throw new Error(res.error || res.data?.message || 'Failed to upload evidence');
+  },
+
+  deleteEvidence: async (id) => {
+    const res = await safeFetchJson(`/api/evidence/item/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: getHeaders(),
+    });
+    if (res.ok && res.data?.success) return res.data;
+    throw new Error(res.error || res.data?.message || 'Failed to delete evidence');
+  },
 };
 
 if (typeof window !== 'undefined') {
