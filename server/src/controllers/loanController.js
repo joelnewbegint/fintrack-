@@ -1440,8 +1440,204 @@ export const recordInstallmentAction = async (req, res, next) => {
         || loan.schedule.find((s) => s.status !== 'paid');
     }
 
-    if (!inst && action !== 'reverse') {
+    if (!inst && action !== 'reverse' && action !== 'bulk_reverse') {
       return res.status(400).json({ success: false, message: 'No pending installment found for this loan' });
+    }
+
+    // ---------------------------------------------------------------------------
+    // ACTION: BULK REVERSE / WHOLE PAID -> UNPAID (Owner only)
+    // ---------------------------------------------------------------------------
+    if (action === 'bulk_reverse') {
+      const isOwnerRole = req.user?.isOwner || req.user?.role === 'owner' || req.user?.role === 'admin';
+      if (!isOwnerRole) {
+        return res.status(403).json({
+          success: false,
+          message: 'Only owner can revert paid installments to unpaid.',
+        });
+      }
+
+      const { resetAll = false, installmentNos = [] } = req.body;
+      const paidOrPartialRows = (loan.schedule || []).filter(
+        (s) => s.status === 'paid' || s.status === 'partial'
+      );
+
+      if (paidOrPartialRows.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'No paid installments found to mark unpaid / கட்டிய தவணைகள் எதுவும் இல்லை',
+        });
+      }
+
+      let targetRows = [];
+      if (resetAll) {
+        targetRows = paidOrPartialRows;
+      } else if (Array.isArray(installmentNos) && installmentNos.length > 0) {
+        const noSet = new Set(installmentNos.map((n) => Number(n)));
+        targetRows = paidOrPartialRows.filter((s) => noSet.has(Number(s.installmentNo)));
+      }
+
+      if (targetRows.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please select at least one paid installment / குறைந்தது ஒரு தவணையைத் தேர்ந்தெடுக்கவும்',
+        });
+      }
+
+      const isFullReset = Boolean(resetAll) || targetRows.length === paidOrPartialRows.length;
+      const beforeSnapshot = {
+        totalCollected: loan.totalCollected,
+        remainingBalance: loan.remainingBalance,
+        paidCount: paidOrPartialRows.length,
+        revertedCount: targetRows.length,
+        duration: loan.duration,
+      };
+      const todayStr = getISTDateStr(new Date());
+
+      const paymentQueryOr = [{ loanId: loan._id }];
+      if (loan.clientId) paymentQueryOr.push({ loanId: loan.clientId });
+      if (loan.loanNo) paymentQueryOr.push({ loanId: loan.loanNo });
+
+      if (isFullReset) {
+        await Payment.deleteMany({ $or: paymentQueryOr });
+        for (const s of targetRows) {
+          const effDue = getEffectiveDueDate(s);
+          const effStr = getISTDateStr(effDue);
+          s.status = effStr && effStr < todayStr ? 'overdue' : 'pending';
+          s.paidAmount = 0;
+          s.paidDate = null;
+        }
+        loan.totalCollected = 0;
+        loan.remainingBalance = Math.max(
+          0,
+          Number(loan.totalPayable) || Number(loan.principal) || 0
+        );
+      } else {
+        let totalRevAmt = 0;
+        const matchingPayments = await Payment.find({ $or: paymentQueryOr }).sort({ date: -1, createdAt: -1 });
+        const deletedPaymentIds = new Set();
+
+        for (const r of targetRows) {
+          const revAmt = Number(r.paidAmount || r.amount || 0);
+          totalRevAmt += revAmt;
+
+          let remainingToRevert = revAmt;
+          let matchedByNote = false;
+          const noteRegex = new RegExp(`(?:installment|inst)\\s*#?${r.installmentNo}\\b|#${r.installmentNo}\\b`, 'i');
+
+          for (const p of matchingPayments) {
+            if (remainingToRevert <= 0) break;
+            if (deletedPaymentIds.has(String(p._id))) continue;
+            if (noteRegex.test(p.notes || '')) {
+              const pAmt = Number(p.amount) || 0;
+              if (pAmt <= remainingToRevert) {
+                await Payment.findByIdAndDelete(p._id);
+                deletedPaymentIds.add(String(p._id));
+                remainingToRevert -= pAmt;
+                matchedByNote = true;
+              } else {
+                p.amount = pAmt - remainingToRevert;
+                await p.save();
+                remainingToRevert = 0;
+                matchedByNote = true;
+              }
+            }
+          }
+
+          if (!matchedByNote && revAmt > 0) {
+            for (const p of matchingPayments) {
+              if (deletedPaymentIds.has(String(p._id))) continue;
+              if (Number(p.amount) === revAmt) {
+                await Payment.findByIdAndDelete(p._id);
+                deletedPaymentIds.add(String(p._id));
+                break;
+              }
+            }
+          }
+
+          const effDue = getEffectiveDueDate(r);
+          const effStr = getISTDateStr(effDue);
+          r.status = effStr && effStr < todayStr ? 'overdue' : 'pending';
+          r.paidAmount = 0;
+          r.paidDate = null;
+        }
+
+        loan.totalCollected = Math.max(0, (Number(loan.totalCollected) || 0) - totalRevAmt);
+        const totalPay = Number(loan.totalPayable) || Number(loan.principal) || 0;
+        loan.remainingBalance = Math.max(0, Math.min(totalPay, totalPay - loan.totalCollected));
+      }
+
+      // Restore any tail installments previously truncated by extra payments so unpaid sum matches remainingBalance
+      const baseInstAmt = Math.max(1, Number(loan.installmentAmount) || Number(targetRows[0]?.amount) || 200);
+      const unpaidRows = loan.schedule
+        .filter((s) => s.status !== 'paid' && s.status !== 'holiday' && s.status !== 'leave' && s.status !== 'missed')
+        .sort((a, b) => Number(a.installmentNo) - Number(b.installmentNo));
+      const unpaidSum = unpaidRows.reduce(
+        (acc, s) => acc + Math.max(0, (Number(s.amount) || 0) - (Number(s.paidAmount) || 0)),
+        0
+      );
+      let deficit = Math.max(0, loan.remainingBalance - unpaidSum);
+
+      if (deficit > 0) {
+        for (const s of unpaidRows) {
+          if (deficit <= 0) break;
+          const curDue = Math.max(0, (Number(s.amount) || 0) - (Number(s.paidAmount) || 0));
+          if (curDue < baseInstAmt) {
+            const topUp = Math.min(deficit, baseInstAmt - curDue);
+            s.amount = (Number(s.amount) || 0) + topUp;
+            deficit -= topUp;
+          }
+        }
+      }
+
+      while (deficit > 0) {
+        const lastRow = loan.schedule[loan.schedule.length - 1];
+        const nextNo = (Number(lastRow?.installmentNo) || loan.schedule.length) + 1;
+        const nextDue = computeNextPeriodDueDate(lastRow?.dueDate || loan.startDate || new Date(), loan.financeType);
+        const nextDueStr = getISTDateStr(nextDue);
+        const slotAmt = Math.min(deficit, baseInstAmt);
+        loan.schedule.push({
+          installmentNo: nextNo,
+          dueDate: nextDue,
+          amount: slotAmt,
+          paidAmount: 0,
+          status: nextDueStr && nextDueStr < todayStr ? 'overdue' : 'pending',
+          paidDate: null,
+        });
+        deficit -= slotAmt;
+      }
+
+      loan.duration = loan.schedule.length;
+      const maxDate = getScheduleMaxDueDate(loan.schedule);
+      if (maxDate) loan.endDate = maxDate;
+      loan.status = computeLoanStatusFromSchedule(loan);
+
+      loan.markModified('schedule');
+      await loan.save();
+
+      try {
+        await AuditLog.create({
+          userId: req.user?._id || null,
+          userName: req.user?.name || 'Owner',
+          action: isFullReset ? 'RESET_ALL_PAID_TO_UNPAID' : 'BULK_REVERSE_INSTALLMENTS',
+          entity: 'Loan',
+          entityId: loan._id.toString(),
+          before: beforeSnapshot,
+          after: {
+            loanNo: loan.loanNo,
+            revertedCount: targetRows.length,
+            totalCollected: loan.totalCollected,
+            remainingBalance: loan.remainingBalance,
+            duration: loan.duration,
+          },
+        });
+      } catch (e) {}
+
+      await safePopulateCustomer();
+      return res.status(200).json({
+        success: true,
+        message: `${targetRows.length} paid installment(s) marked unpaid / நிலுவையாக்கப்பட்டது`,
+        loan,
+      });
     }
 
     // ---------------------------------------------------------------------------

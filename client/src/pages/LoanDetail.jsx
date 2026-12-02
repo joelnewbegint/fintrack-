@@ -105,6 +105,15 @@ export const LoanDetail = ({ loanId, onBack }) => {
   const [masterLeaving, setMasterLeaving] = useState(false);
   const [collectingInstNo, setCollectingInstNo] = useState(null);
 
+  // Bulk Edit Paid -> Unpaid Modal state
+  const [showBulkUnpaidModal, setShowBulkUnpaidModal] = useState(false);
+  const [bulkUnpaidMode, setBulkUnpaidMode] = useState('all'); // 'all' | 'select'
+  const [selectedPaidNos, setSelectedPaidNos] = useState(new Set());
+  const [bulkUnpaidFrom, setBulkUnpaidFrom] = useState('');
+  const [bulkUnpaidTo, setBulkUnpaidTo] = useState('');
+  const [bulkUnpaidSubmitting, setBulkUnpaidSubmitting] = useState(false);
+  const [bulkUnpaidError, setBulkUnpaidError] = useState('');
+
   // 8-Second Floating Toast state
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
@@ -820,6 +829,79 @@ export const LoanDetail = ({ loanId, onBack }) => {
     return (loan?.schedule || []).filter((inst) => inst.status !== 'paid');
   }, [loan?.schedule]);
 
+  const paidInstallmentsList = useMemo(() => {
+    return (loan?.schedule || []).filter((inst) => inst.status === 'paid' || inst.status === 'partial');
+  }, [loan?.schedule]);
+
+  const bulkTargetPaidList = useMemo(() => {
+    if (bulkUnpaidMode === 'all') return paidInstallmentsList;
+    return paidInstallmentsList.filter((i) => selectedPaidNos.has(i.installmentNo));
+  }, [bulkUnpaidMode, paidInstallmentsList, selectedPaidNos]);
+
+  const bulkTargetRevertAmount = useMemo(() => {
+    return bulkTargetPaidList.reduce(
+      (sum, i) => sum + (Number(i.paidAmount) || Number(i.amount) || 0),
+      0
+    );
+  }, [bulkTargetPaidList]);
+
+  const handleOpenBulkUnpaidModal = () => {
+    setBulkUnpaidMode('all');
+    setSelectedPaidNos(new Set(paidInstallmentsList.map((i) => i.installmentNo)));
+    const firstNo = paidInstallmentsList[0]?.installmentNo ?? '';
+    const lastNo = paidInstallmentsList[paidInstallmentsList.length - 1]?.installmentNo ?? '';
+    setBulkUnpaidFrom(firstNo ? String(firstNo) : '');
+    setBulkUnpaidTo(lastNo ? String(lastNo) : '');
+    setBulkUnpaidError('');
+    setBulkUnpaidSubmitting(false);
+    setShowBulkUnpaidModal(true);
+  };
+
+  const handleApplyPaidRange = (fromVal, toVal) => {
+    setBulkUnpaidFrom(fromVal);
+    setBulkUnpaidTo(toVal);
+    const f = Number(fromVal);
+    const tNum = Number(toVal);
+    if (!Number.isNaN(f) && !Number.isNaN(tNum) && f > 0 && tNum >= f) {
+      const next = new Set(
+        paidInstallmentsList
+          .filter((i) => Number(i.installmentNo) >= f && Number(i.installmentNo) <= tNum)
+          .map((i) => i.installmentNo)
+      );
+      setSelectedPaidNos(next);
+    }
+  };
+
+  const handleBulkPaidToUnpaid = async () => {
+    if (!loan?._id || bulkTargetPaidList.length === 0) return;
+    const isAll = bulkUnpaidMode === 'all' || bulkTargetPaidList.length === paidInstallmentsList.length;
+    try {
+      setBulkUnpaidSubmitting(true);
+      setBulkUnpaidError('');
+      const res = await api.bulkReverseInstallments(loan._id, {
+        resetAll: isAll,
+        installmentNos: isAll ? [] : bulkTargetPaidList.map((i) => i.installmentNo),
+      });
+      if (res?.loan) {
+        setLoan(res.loan);
+      }
+      setShowBulkUnpaidModal(false);
+      await fetchLoanData();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('fintrack:data-updated'));
+      }
+      showToast({
+        type: 'single',
+        message: `${bulkTargetPaidList.length} paid installment(s) moved to Unpaid / நிலுவையாக்கப்பட்டது`,
+      });
+    } catch (err) {
+      console.error('Bulk Paid -> Unpaid error:', err);
+      setBulkUnpaidError(err.message || 'Failed to update paid installments to unpaid');
+    } finally {
+      setBulkUnpaidSubmitting(false);
+    }
+  };
+
   const overdueCount = useMemo(() => {
     const todayStr = formatDateForInput();
     return unpaidInstallments.filter((inst) => {
@@ -1512,7 +1594,7 @@ export const LoanDetail = ({ loanId, onBack }) => {
           4) REPAYMENT SCHEDULE TABLE & MOBILE CARDS (1-TAP COLLECT + PENCIL)
       ========================================================================= */}
       <div className="p-3.5 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-[#D5E9FA] dark:border-slate-800 shadow-xs space-y-3">
-        <div className="flex items-center justify-between pb-2.5 border-b border-[#EAF5FF] dark:border-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#EAF5FF] dark:border-slate-800">
           <div>
             <h3 className="font-black text-sm sm:text-base text-[#183653] dark:text-white">
               {t('repaymentSchedule')} / தவணை அட்டவணை
@@ -1521,9 +1603,22 @@ export const LoanDetail = ({ loanId, onBack }) => {
               {loan.schedule?.length} scheduled installments · Auto-sorted with overdue tracking
             </p>
           </div>
-          <span className="text-xs font-bold text-[#0878D1] dark:text-[#55B8F5]">
-            1 Due = {formatCurrency(loan.installmentAmount)}
-          </span>
+          <div className="flex items-center space-x-2 flex-wrap gap-y-1.5">
+            {isOwner && paidInstallmentsList.length > 0 && (
+              <button
+                type="button"
+                onClick={handleOpenBulkUnpaidModal}
+                className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 text-xs font-black flex items-center space-x-1.5 active:scale-95 transition shadow-2xs"
+                title="Edit whole or selected Paid installments back to Unpaid"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Paid → Unpaid ({paidInstallmentsList.length})</span>
+              </button>
+            )}
+            <span className="text-xs font-bold text-[#0878D1] dark:text-[#55B8F5]">
+              1 Due = {formatCurrency(loan.installmentAmount)}
+            </span>
+          </div>
         </div>
 
         {isMobile ? (
@@ -2580,14 +2675,16 @@ export const LoanDetail = ({ loanId, onBack }) => {
           </div>
 
           <div className="flex items-center space-x-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={handleUndoToast}
-              className="px-3 py-1 rounded-xl bg-white/20 hover:bg-white/30 text-white font-black text-xs transition active:scale-95 flex items-center space-x-1"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Undo / ரத்து</span>
-            </button>
+            {Array.isArray(toast.items) && toast.items.length > 0 && (
+              <button
+                type="button"
+                onClick={handleUndoToast}
+                className="px-3 py-1 rounded-xl bg-white/20 hover:bg-white/30 text-white font-black text-xs transition active:scale-95 flex items-center space-x-1"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Undo / ரத்து</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -2599,6 +2696,234 @@ export const LoanDetail = ({ loanId, onBack }) => {
             >
               <X className="w-3.5 h-3.5" />
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          BULK EDIT: WHOLE / SELECTED PAID -> UNPAID MODAL
+      ========================================================================= */}
+      {showBulkUnpaidModal && (
+        <div
+          className={`fixed inset-0 z-50 flex ${
+            isMobile ? 'items-end justify-center' : 'items-center justify-center p-4'
+          } bg-slate-950/70 backdrop-blur-sm animate-fade-in`}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !bulkUnpaidSubmitting) setShowBulkUnpaidModal(false);
+          }}
+        >
+          <div
+            className={`bg-white dark:bg-slate-900 w-full shadow-2xl border border-rose-200 dark:border-rose-900/60 overflow-hidden flex flex-col ${
+              isMobile
+                ? 'rounded-t-3xl max-h-[88vh] p-4 pb-safe'
+                : 'rounded-3xl max-w-lg max-h-[86vh] p-6'
+            } space-y-4`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {isMobile && (
+              <div className="w-12 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto shrink-0" />
+            )}
+
+            {/* Header */}
+            <div className="flex items-start justify-between gap-2 pb-3 border-b border-[#EAF5FF] dark:border-slate-800 shrink-0">
+              <div className="flex items-center space-x-2.5 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                  <RotateCcw className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-black text-sm sm:text-base text-[#183653] dark:text-white truncate">
+                    Edit Paid → Unpaid
+                  </h3>
+                  <p className="text-[11px] text-[#647C95] dark:text-slate-400">
+                    கட்டிய தவணைகளை நிலுவையாக்கு • {loan.loanNo}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={bulkUnpaidSubmitting}
+                onClick={() => setShowBulkUnpaidModal(false)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Segmented Mode Toggle */}
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#F3F9FF] dark:bg-slate-800 border border-[#D5E9FA] dark:border-slate-700 shrink-0">
+              <button
+                type="button"
+                onClick={() => setBulkUnpaidMode('all')}
+                className={`py-2 px-3 rounded-xl text-xs font-black transition ${
+                  bulkUnpaidMode === 'all'
+                    ? 'bg-rose-600 text-white shadow-xs'
+                    : 'text-[#647C95] dark:text-slate-300 hover:text-[#183653]'
+                }`}
+              >
+                All Paid ({paidInstallmentsList.length}) · அனைத்தும்
+              </button>
+              <button
+                type="button"
+                onClick={() => setBulkUnpaidMode('select')}
+                className={`py-2 px-3 rounded-xl text-xs font-black transition ${
+                  bulkUnpaidMode === 'select'
+                    ? 'bg-rose-600 text-white shadow-xs'
+                    : 'text-[#647C95] dark:text-slate-300 hover:text-[#183653]'
+                }`}
+              >
+                Select Rows · குறிப்பிட்டவை
+              </button>
+            </div>
+
+            {bulkUnpaidMode === 'select' && (
+              <div className="flex flex-col min-h-0 flex-1 space-y-2.5">
+                {/* Quick Range Filter */}
+                <div className="flex items-center justify-between gap-2 flex-wrap bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0 text-xs">
+                  <div className="flex items-center space-x-1.5">
+                    <span className="font-bold text-[#647C95]">From #</span>
+                    <input
+                      type="number"
+                      min="1"
+                      value={bulkUnpaidFrom}
+                      onChange={(e) => handleApplyPaidRange(e.target.value, bulkUnpaidTo)}
+                      className="w-16 h-8 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold text-[#183653] dark:text-white outline-none"
+                    />
+                    <span className="font-bold text-[#647C95]">To #</span>
+                    <input
+                      type="number"
+                      min="1"
+                      value={bulkUnpaidTo}
+                      onChange={(e) => handleApplyPaidRange(bulkUnpaidFrom, e.target.value)}
+                      className="w-16 h-8 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-bold text-[#183653] dark:text-white outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPaidNos(new Set(paidInstallmentsList.map((i) => i.installmentNo)))}
+                      className="font-bold text-[#0878D1] hover:underline"
+                    >
+                      All
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPaidNos(new Set())}
+                      className="font-bold text-slate-400 hover:text-slate-600 hover:underline"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+
+                {/* Paid Rows Checklist */}
+                <div className="overflow-y-auto flex-1 max-h-52 divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl">
+                  {paidInstallmentsList.map((pInst) => {
+                    const checked = selectedPaidNos.has(pInst.installmentNo);
+                    return (
+                      <label
+                        key={pInst.installmentNo}
+                        className="flex items-center justify-between px-3 py-2 cursor-pointer hover:bg-rose-50/50 dark:hover:bg-slate-800/60 text-xs"
+                      >
+                        <div className="flex items-center space-x-2.5">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              setSelectedPaidNos((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(pInst.installmentNo)) next.delete(pInst.installmentNo);
+                                else next.add(pInst.installmentNo);
+                                return next;
+                              });
+                            }}
+                            className="w-4 h-4 accent-rose-600 rounded"
+                          />
+                          <span className="font-black text-[#183653] dark:text-white">
+                            #{pInst.installmentNo}
+                          </span>
+                          <span className="text-[#647C95] dark:text-slate-400">
+                            {formatDate(pInst.rescheduled_due_date || pInst.dueDate)}
+                          </span>
+                        </div>
+                        <span className="font-black text-emerald-700 dark:text-emerald-400 tabular-nums">
+                          {formatCurrency(pInst.paidAmount || pInst.amount)}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Impact Summary Box */}
+            <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 text-xs space-y-1.5 shrink-0">
+              <div className="flex items-center justify-between font-bold text-rose-900 dark:text-rose-200">
+                <span>Installments → Unpaid:</span>
+                <span>{bulkTargetPaidList.length} row(s) · {formatCurrency(bulkTargetRevertAmount)}</span>
+              </div>
+              <div className="flex items-center justify-between text-[#183653] dark:text-slate-200 font-semibold">
+                <span>New Collected Total:</span>
+                <span className="tabular-nums font-black">
+                  {formatCurrency(
+                    bulkUnpaidMode === 'all' || bulkTargetPaidList.length === paidInstallmentsList.length
+                      ? 0
+                      : Math.max(0, (Number(loan.totalCollected) || 0) - bulkTargetRevertAmount)
+                  )}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-[#0878D1] dark:text-[#55B8F5] font-black">
+                <span>New Pending Balance:</span>
+                <span className="tabular-nums">
+                  {formatCurrency(
+                    bulkUnpaidMode === 'all' || bulkTargetPaidList.length === paidInstallmentsList.length
+                      ? Number(loan.totalPayable) || Number(loan.principal) || 0
+                      : Math.min(
+                          Number(loan.totalPayable) || Number(loan.principal) || 0,
+                          (Number(loan.remainingBalance) || 0) + bulkTargetRevertAmount
+                        )
+                  )}
+                </span>
+              </div>
+              <p className="text-[11px] text-rose-700 dark:text-rose-300 pt-1 border-t border-rose-200/70 dark:border-rose-800/50">
+                Matching payment receipt records will be reversed and due dates will show Pending / Overdue.
+              </p>
+            </div>
+
+            {bulkUnpaidError && (
+              <div className="p-2.5 rounded-xl bg-rose-100 border border-rose-300 text-rose-800 text-xs font-bold shrink-0">
+                {bulkUnpaidError}
+              </div>
+            )}
+
+            {/* Footer Buttons */}
+            <div className="flex items-center space-x-2.5 pt-1 shrink-0">
+              <button
+                type="button"
+                disabled={bulkUnpaidSubmitting}
+                onClick={() => setShowBulkUnpaidModal(false)}
+                className="flex-1 min-h-[42px] rounded-xl border border-[#D5E9FA] dark:border-slate-700 text-xs font-bold text-[#647C95] dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+              >
+                Cancel / ரத்து
+              </button>
+              <button
+                type="button"
+                disabled={bulkUnpaidSubmitting || bulkTargetPaidList.length === 0}
+                onClick={handleBulkPaidToUnpaid}
+                className="flex-[1.5] min-h-[42px] px-4 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-45 text-white text-xs font-black shadow-md shadow-rose-600/20 flex items-center justify-center space-x-1.5 active:scale-95 transition"
+              >
+                {bulkUnpaidSubmitting ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>Updating...</span>
+                  </>
+                ) : (
+                  <>
+                    <RotateCcw className="w-4 h-4" />
+                    <span>Set Unpaid / நிலுவையாக்கு</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

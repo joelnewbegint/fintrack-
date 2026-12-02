@@ -1698,6 +1698,60 @@ export const api = {
     return result.data;
   },
 
+  bulkReverseInstallments: async (loanId, { resetAll = true, installmentNos = [] } = {}) => {
+    const payload = { action: 'bulk_reverse', resetAll, installmentNos };
+    let result = await safeFetchJson(`/api/loans/${loanId}/reverse-installment`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(payload),
+    });
+
+    if (!result.ok && result.isHtml && (result.status >= 500 || result.status === 0) && navigator.onLine) {
+      await new Promise((r) => setTimeout(r, 2000));
+      result = await safeFetchJson(`/api/loans/${loanId}/reverse-installment`, {
+        method: 'POST',
+        headers: getHeaders(),
+        body: JSON.stringify(payload),
+      });
+    }
+
+    if (result.ok && result.data?.success) {
+      const loans = getStored(STORAGE_KEYS.LOANS, initialLoans);
+      const index = loans.findIndex((l) => String(l._id) === String(loanId) || String(l.clientId) === String(loanId));
+      if (index !== -1 && result.data.loan) {
+        loans[index] = { ...loans[index], ...result.data.loan };
+        setStored(STORAGE_KEYS.LOANS, loans);
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('fintrack:data-updated'));
+      }
+      return result.data;
+    }
+
+    if (!result.ok && !navigator.onLine) {
+      await addToSyncQueue({
+        endpoint: `/api/loans/${loanId}/reverse-installment`,
+        method: 'POST',
+        data: payload,
+        loanId,
+      });
+      return { success: true, isOffline: true, message: 'Queued offline / ஆஃப்லைனில் பதிவு செய்யப்பட்டது' };
+    }
+
+    if (!result.ok) {
+      const errMsg =
+        (typeof result.error === 'string' && result.error.trim()) ||
+        result.error?.message ||
+        result.data?.message ||
+        (result.isHtml
+          ? `Server is temporarily unavailable (HTTP ${result.status || 'gateway'}). Please retry in a few seconds.`
+          : 'Failed to mark paid installments as unpaid');
+      throw new Error(errMsg);
+    }
+
+    return result.data;
+  },
+
   declareGlobalHoliday: async (holidayData) => {
     const result = await safeFetchJson('/api/settings/holiday', {
       method: 'POST',
