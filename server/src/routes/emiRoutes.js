@@ -8,16 +8,20 @@ import {
   deleteEMILoan,
   getEMIPayments,
   recordEMIPayment,
+  updateEMIPayment,
   reverseEMIPayment,
   getForeclosureQuote,
   forecloseEMILoan,
   rescheduleInstallment,
+  updateEMIInstallment,
   getEMICustomers,
   createEMICustomer,
   updateEMICustomer,
   deleteEMICustomer,
   getEMIProducts,
   saveEMIProduct,
+  updateEMIProduct,
+  deleteEMIProduct,
   clearEMIData,
   exportEMIExcelReport,
 } from '../controllers/emiController.js';
@@ -41,17 +45,21 @@ router.delete('/customers/:id', restrictTo('owner'), deleteEMICustomer);
 // Saved Products Catalog (for Product EMI autocomplete)
 router.get('/products', getEMIProducts);
 router.post('/products', saveEMIProduct);
+router.put('/products/:id', updateEMIProduct);
+router.delete('/products/:id', restrictTo('owner'), deleteEMIProduct);
 
 // EMI Loans
 router.get('/loans', getEMILoans);
 router.get('/loans/:id', getEMILoanById);
 router.post('/loans', createEMILoan);
 router.put('/loans/:id', restrictTo('owner'), updateEMILoan);
+router.put('/loans/:id/installments/:installmentNo', restrictTo('owner'), updateEMIInstallment);
 router.delete('/loans/:id', restrictTo('owner'), deleteEMILoan);
 
 // Collections / Payments
 router.get('/payments', getEMIPayments);
 router.post('/payments', recordEMIPayment);
+router.put('/payments/:id', restrictTo('owner'), updateEMIPayment);
 // Reversal is restricted to Owner only
 router.post('/payments/:id/reverse', restrictTo('owner'), reverseEMIPayment);
 

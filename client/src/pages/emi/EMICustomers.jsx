@@ -33,11 +33,15 @@ export const EMICustomers = ({ onOpenNewLoan, onViewCustomerLoans }) => {
     name: '',
     tamilName: '',
     phone: '',
+    altPhone: '',
     address: '',
     area: '',
+    idProofType: 'Aadhaar Card',
     idProofNumber: '',
     guarantorName: '',
     guarantorPhone: '',
+    notes: '',
+    status: 'active',
   });
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
@@ -76,11 +80,15 @@ export const EMICustomers = ({ onOpenNewLoan, onViewCustomerLoans }) => {
       name: '',
       tamilName: '',
       phone: '',
+      altPhone: '',
       address: '',
       area: '',
+      idProofType: 'Aadhaar Card',
       idProofNumber: '',
       guarantorName: '',
       guarantorPhone: '',
+      notes: '',
+      status: 'active',
     });
     setShowModal(true);
   };
@@ -92,11 +100,15 @@ export const EMICustomers = ({ onOpenNewLoan, onViewCustomerLoans }) => {
       name: c.name || '',
       tamilName: c.tamilName || '',
       phone: c.phone || '',
+      altPhone: c.altPhone || '',
       address: c.address || '',
       area: c.area || '',
+      idProofType: c.idProofType || 'Aadhaar Card',
       idProofNumber: c.idProofNumber || '',
       guarantorName: c.guarantor?.name || '',
       guarantorPhone: c.guarantor?.phone || '',
+      notes: c.notes || '',
+      status: c.status || 'active',
     });
     setShowModal(true);
   };
@@ -114,13 +126,17 @@ export const EMICustomers = ({ onOpenNewLoan, onViewCustomerLoans }) => {
       name: formData.name.trim(),
       tamilName: formData.tamilName.trim(),
       phone: formData.phone.trim(),
+      altPhone: formData.altPhone.trim(),
       address: formData.address.trim() || formData.area.trim(),
       area: formData.area.trim(),
+      idProofType: formData.idProofType,
       idProofNumber: formData.idProofNumber.trim(),
       guarantor: {
         name: formData.guarantorName.trim(),
         phone: formData.guarantorPhone.trim(),
       },
+      notes: formData.notes,
+      status: formData.status,
     };
 
     try {
@@ -450,15 +466,57 @@ export const EMICustomers = ({ onOpenNewLoan, onViewCustomerLoans }) => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-xs font-bold text-[#183653] mb-1">ID / Aadhaar</label>
+                  <label className="block text-xs font-bold text-[#183653] mb-1">Alt Phone</label>
+                  <input
+                    type="text"
+                    value={formData.altPhone}
+                    onChange={(e) => setFormData({ ...formData, altPhone: e.target.value })}
+                    placeholder="Optional alternate phone"
+                    className="w-full h-10 px-3 rounded-xl border border-[#D5E9FA] text-xs outline-none focus:border-[#0878D1]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#183653] mb-1">Status</label>
+                  <select
+                    value={formData.status}
+                    onChange={(e) => setFormData({ ...formData, status: e.target.value })}
+                    className="w-full h-10 px-3 rounded-xl border border-[#D5E9FA] bg-white text-xs font-semibold outline-none focus:border-[#0878D1]"
+                  >
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                    <option value="blocked">Blocked</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-[#183653] mb-1">ID Type</label>
+                  <select
+                    value={formData.idProofType}
+                    onChange={(e) => setFormData({ ...formData, idProofType: e.target.value })}
+                    className="w-full h-10 px-3 rounded-xl border border-[#D5E9FA] bg-white text-xs font-semibold outline-none focus:border-[#0878D1]"
+                  >
+                    <option value="Aadhaar Card">Aadhaar Card</option>
+                    <option value="Voter ID">Voter ID</option>
+                    <option value="Driving License">Driving License</option>
+                    <option value="PAN Card">PAN Card</option>
+                    <option value="Ration Card">Ration Card</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#183653] mb-1">ID Number</label>
                   <input
                     type="text"
                     value={formData.idProofNumber}
                     onChange={(e) => setFormData({ ...formData, idProofNumber: e.target.value })}
-                    placeholder="Aadhaar / Voter ID"
+                    placeholder="ID number"
                     className="w-full h-10 px-3 rounded-xl border border-[#D5E9FA] text-xs outline-none focus:border-[#0878D1]"
                   />
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-xs font-bold text-[#183653] mb-1">Guarantor Name</label>
                   <input
@@ -469,6 +527,27 @@ export const EMICustomers = ({ onOpenNewLoan, onViewCustomerLoans }) => {
                     className="w-full h-10 px-3 rounded-xl border border-[#D5E9FA] text-xs outline-none focus:border-[#0878D1]"
                   />
                 </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#183653] mb-1">Guarantor Phone</label>
+                  <input
+                    type="text"
+                    value={formData.guarantorPhone}
+                    onChange={(e) => setFormData({ ...formData, guarantorPhone: e.target.value })}
+                    placeholder="Guarantor phone"
+                    className="w-full h-10 px-3 rounded-xl border border-[#D5E9FA] text-xs outline-none focus:border-[#0878D1]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#183653] mb-1">Notes</label>
+                <input
+                  type="text"
+                  value={formData.notes}
+                  onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                  placeholder="Optional remarks"
+                  className="w-full h-10 px-3 rounded-xl border border-[#D5E9FA] text-xs outline-none focus:border-[#0878D1]"
+                />
               </div>
 
               <div className="flex items-center space-x-2 pt-2">

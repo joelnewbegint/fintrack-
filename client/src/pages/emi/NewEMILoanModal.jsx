@@ -128,6 +128,7 @@ export const NewEMILoanModal = ({ isOpen, onClose, onSuccess }) => {
   const [customers, setCustomers] = useState([]);
   const [agents, setAgents] = useState([]);
   const [savedProducts, setSavedProducts] = useState([]);
+  const [editingSavedProduct, setEditingSavedProduct] = useState(null);
 
   // Section 1: Customer state
   const [customerMode, setCustomerMode] = useState('new'); // 'new' | 'existing'
@@ -1343,34 +1344,151 @@ export const NewEMILoanModal = ({ isOpen, onClose, onSuccess }) => {
                   }`}
                 />
                 {showProductSuggestions && productSuggestions.length > 0 && (
-                  <div className="absolute left-0 right-0 top-full mt-1 rounded-xl border border-[#D5E9FA] bg-white shadow-lg max-h-40 overflow-y-auto z-30 divide-y divide-[#EAF5FF]">
+                  <div className="absolute left-0 right-0 top-full mt-1 rounded-xl border border-[#D5E9FA] bg-white shadow-lg max-h-48 overflow-y-auto z-30 divide-y divide-[#EAF5FF]">
                     {productSuggestions.map((sp) => (
-                      <button
+                      <div
                         key={sp._id || sp.name}
-                        type="button"
-                        onMouseDown={(ev) => {
-                          ev.preventDefault();
-                          setProductName(sp.name || '');
-                          if (sp.brandModel) setBrandModel(sp.brandModel);
-                          if (sp.category) setCategory(sp.category);
-                          if (Number(sp.price) > 0) setProductPrice(String(sp.price));
-                          setShowProductSuggestions(false);
-                        }}
-                        className="w-full text-left px-3 py-2 text-xs hover:bg-[#EAF5FF] flex items-center justify-between"
+                        className="w-full px-3 py-2 text-xs hover:bg-[#EAF5FF] flex items-center justify-between gap-2"
                       >
-                        <div>
-                          <span className="font-bold text-[#183653]">{sp.name}</span>
-                          {sp.brandModel && (
-                            <span className="text-[#647C95] ml-1.5">· {sp.brandModel}</span>
+                        <button
+                          type="button"
+                          onMouseDown={(ev) => {
+                            ev.preventDefault();
+                            setProductName(sp.name || '');
+                            if (sp.brandModel) setBrandModel(sp.brandModel);
+                            if (sp.category) setCategory(sp.category);
+                            if (Number(sp.price) > 0) setProductPrice(String(sp.price));
+                            setShowProductSuggestions(false);
+                          }}
+                          className="flex-1 text-left flex items-center justify-between min-w-0"
+                        >
+                          <div className="truncate">
+                            <span className="font-bold text-[#183653]">{sp.name}</span>
+                            {sp.brandModel && (
+                              <span className="text-[#647C95] ml-1.5">· {sp.brandModel}</span>
+                            )}
+                          </div>
+                          {Number(sp.price) > 0 && (
+                            <span className="font-bold text-[#0B6FD6] tabular-nums ml-2 shrink-0">
+                              {formatINR(sp.price)}
+                            </span>
                           )}
-                        </div>
-                        {Number(sp.price) > 0 && (
-                          <span className="font-bold text-[#0B6FD6] tabular-nums">
-                            {formatINR(sp.price)}
-                          </span>
+                        </button>
+                        {sp._id && !String(sp._id).startsWith('prod_') && (
+                          <div className="flex items-center space-x-1 shrink-0">
+                            <button
+                              type="button"
+                              onMouseDown={(ev) => {
+                                ev.preventDefault();
+                                ev.stopPropagation();
+                                setEditingSavedProduct({
+                                  _id: sp._id,
+                                  name: sp.name || '',
+                                  brandModel: sp.brandModel || '',
+                                  category: sp.category || '',
+                                  price: String(sp.price ?? 0),
+                                });
+                                setShowProductSuggestions(false);
+                              }}
+                              className="p-1 rounded-md text-[#0878D1] hover:bg-white"
+                              title="Edit Saved Product"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            {isOwner && (
+                              <button
+                                type="button"
+                                onMouseDown={async (ev) => {
+                                  ev.preventDefault();
+                                  ev.stopPropagation();
+                                  try {
+                                    await api.deleteEMIProduct(sp._id);
+                                    setSavedProducts((prev) => prev.filter((item) => item._id !== sp._id));
+                                  } catch (err) {
+                                    alert(err.message || 'Failed to delete saved product');
+                                  }
+                                }}
+                                className="p-1 rounded-md text-rose-600 hover:bg-rose-50"
+                                title="Delete Saved Product"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
                         )}
-                      </button>
+                      </div>
                     ))}
+                  </div>
+                )}
+                {editingSavedProduct && (
+                  <div className="mt-2 p-3 rounded-xl bg-[#F3F9FF] border border-[#D5E9FA] space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold text-[#0878D1]">Edit Saved Product</span>
+                      <button
+                        type="button"
+                        onClick={() => setEditingSavedProduct(null)}
+                        className="text-xs text-[#647C95] hover:text-[#183653]"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        value={editingSavedProduct.name}
+                        onChange={(e) => setEditingSavedProduct({ ...editingSavedProduct, name: e.target.value })}
+                        placeholder="Product Name"
+                        className="h-8 px-2.5 rounded-lg border border-[#D5E9FA] bg-white text-xs font-semibold"
+                      />
+                      <input
+                        type="text"
+                        value={editingSavedProduct.brandModel}
+                        onChange={(e) => setEditingSavedProduct({ ...editingSavedProduct, brandModel: e.target.value })}
+                        placeholder="Brand / Model"
+                        className="h-8 px-2.5 rounded-lg border border-[#D5E9FA] bg-white text-xs"
+                      />
+                      <input
+                        type="number"
+                        min="0"
+                        value={editingSavedProduct.price}
+                        onChange={(e) => setEditingSavedProduct({ ...editingSavedProduct, price: e.target.value })}
+                        placeholder="Price"
+                        className="h-8 px-2.5 rounded-lg border border-[#D5E9FA] bg-white text-xs font-semibold"
+                      />
+                    </div>
+                    <div className="flex justify-end space-x-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingSavedProduct(null)}
+                        className="px-2.5 py-1 rounded-lg bg-white border border-[#D5E9FA] text-[11px] font-bold text-[#647C95]"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const res = await api.updateEMIProduct(editingSavedProduct._id, {
+                              name: editingSavedProduct.name,
+                              brandModel: editingSavedProduct.brandModel,
+                              category: editingSavedProduct.category,
+                              price: Number(editingSavedProduct.price) || 0,
+                            });
+                            if (res.product) {
+                              setSavedProducts((prev) =>
+                                prev.map((p) => (p._id === res.product._id ? res.product : p))
+                              );
+                            }
+                            setEditingSavedProduct(null);
+                          } catch (err) {
+                            alert(err.message || 'Failed to update product');
+                          }
+                        }}
+                        className="px-3 py-1 rounded-lg bg-[#0878D1] text-white text-[11px] font-bold"
+                      >
+                        Save Product
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

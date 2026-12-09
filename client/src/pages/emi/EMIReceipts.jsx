@@ -9,7 +9,9 @@ import {
   MessageCircle,
   CheckCircle2,
   RotateCcw,
+  Pencil,
 } from 'lucide-react';
+import EditEMIReceiptModal from './EditEMIReceiptModal';
 
 export const EMIReceipts = ({ onViewLoan }) => {
   const { isOwner } = useAuth();
@@ -20,6 +22,7 @@ export const EMIReceipts = ({ onViewLoan }) => {
   const [search, setSearch] = useState('');
   const [modeFilter, setModeFilter] = useState('all'); // 'all' | 'cash' | 'upi' | 'cheque'
   const [reversingId, setReversingId] = useState(null);
+  const [editingReceipt, setEditingReceipt] = useState(null);
 
   const fetchReceipts = async (silent = false) => {
     try {
@@ -377,6 +380,16 @@ export const EMIReceipts = ({ onViewLoan }) => {
                       {isOwner && !isReversed && (
                         <button
                           type="button"
+                          onClick={() => setEditingReceipt(r)}
+                          title="Edit Receipt"
+                          className="p-2 rounded-xl bg-[#F3F9FF] hover:bg-[#EAF5FF] border border-[#D5E9FA] text-[#0878D1] transition active:scale-95"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                      )}
+                      {isOwner && !isReversed && (
+                        <button
+                          type="button"
                           disabled={reversingId === r._id}
                           onClick={() => handleReverseReceipt(r)}
                           title="Reverse Receipt"
@@ -393,6 +406,13 @@ export const EMIReceipts = ({ onViewLoan }) => {
           </div>
         )}
       </div>
+
+      <EditEMIReceiptModal
+        isOpen={Boolean(editingReceipt)}
+        payment={editingReceipt}
+        onClose={() => setEditingReceipt(null)}
+        onSuccess={() => fetchReceipts(false)}
+      />
     </div>
   );
 };

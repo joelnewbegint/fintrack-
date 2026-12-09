@@ -821,6 +821,49 @@ export const saveEMIProduct = async (req, res, next) => {
   }
 };
 
+export const updateEMIProduct = async (req, res, next) => {
+  try {
+    const product = await EMIProduct.findById(req.params.id);
+    if (!product) {
+      return res.status(404).json({ success: false, message: 'Product not found' });
+    }
+    const { name, brandModel, category, price } = req.body;
+    if (name !== undefined) {
+      const cleanName = String(name).trim();
+      if (!cleanName) {
+        return res.status(400).json({ success: false, message: 'Product name cannot be empty' });
+      }
+      product.name = cleanName;
+    }
+    if (brandModel !== undefined) product.brandModel = String(brandModel).trim();
+    if (category !== undefined) product.category = String(category).trim();
+    if (price !== undefined) {
+      const priceNum = Number(price);
+      if (!Number.isFinite(priceNum) || priceNum < 0) {
+        return res.status(400).json({ success: false, message: 'Product price must be non-negative' });
+      }
+      product.price = priceNum;
+    }
+    product.lastUsedAt = new Date();
+    await product.save();
+    res.status(200).json({ success: true, message: 'Product updated', product });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteEMIProduct = async (req, res, next) => {
+  try {
+    const product = await EMIProduct.findByIdAndDelete(req.params.id);
+    if (!product) {
+      return res.status(404).json({ success: false, message: 'Product not found' });
+    }
+    res.status(200).json({ success: true, message: 'Product deleted' });
+  } catch (error) {
+    next(error);
+  }
+};
+
 /**
  * 3. RECORD EMI PAYMENT / INSTALLMENT COLLECTION
  */
@@ -992,6 +1035,83 @@ export const recordEMIPayment = async (req, res, next) => {
   }
 };
 
+const replayEMIPaymentsOntoSchedule = (loan, validPayments = []) => {
+  const todayIST = getISTDateStr(new Date());
+
+  loan.schedule.forEach((inst) => {
+    inst.paidAmount = 0;
+    inst.paidDate = null;
+    inst.paymentMode = '';
+    inst.receiptNo = '';
+    inst.status = getISTDateStr(inst.dueDate) < todayIST ? 'overdue' : 'pending';
+  });
+
+  for (const vp of validPayments) {
+    let toAllocate = Number(vp.amount) || 0;
+    const vpNos = Array.isArray(vp.installmentNos) ? vp.installmentNos : [];
+
+    if (vpNos.includes(0)) {
+      loan.schedule.forEach((inst) => {
+        if (inst.status !== 'paid') {
+          inst.status = 'paid';
+          inst.paidAmount = inst.amount;
+          inst.paidDate = vp.paymentDate;
+          inst.paymentMode = vp.mode || '';
+          inst.receiptNo = vp.receiptNo || '';
+        }
+      });
+      continue;
+    }
+
+    for (const no of vpNos) {
+      if (toAllocate <= 0) break;
+      const targetInst = loan.schedule.find((s) => s.installmentNo === Number(no));
+      if (targetInst && targetInst.status !== 'paid') {
+        const instDue = Math.max(0, (targetInst.amount || 0) - (targetInst.paidAmount || 0));
+        const applied = Math.min(toAllocate, instDue);
+        if (applied > 0) {
+          targetInst.paidAmount = (targetInst.paidAmount || 0) + applied;
+          targetInst.status = targetInst.paidAmount >= targetInst.amount ? 'paid' : 'partial';
+          targetInst.paidDate = vp.paymentDate;
+          targetInst.paymentMode = vp.mode || '';
+          targetInst.receiptNo = vp.receiptNo || '';
+          toAllocate -= applied;
+        }
+      }
+    }
+
+    for (const inst of loan.schedule) {
+      if (toAllocate <= 0) break;
+      if (inst.status !== 'paid') {
+        const instDue = Math.max(0, (inst.amount || 0) - (inst.paidAmount || 0));
+        const applied = Math.min(toAllocate, instDue);
+        if (applied > 0) {
+          inst.paidAmount = (inst.paidAmount || 0) + applied;
+          inst.status = inst.paidAmount >= inst.amount ? 'paid' : 'partial';
+          inst.paidDate = vp.paymentDate;
+          inst.paymentMode = vp.mode || '';
+          inst.receiptNo = vp.receiptNo || '';
+          toAllocate -= applied;
+        }
+      }
+    }
+  }
+
+  const totalCollectedValid = validPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  const totalDiscountValid = validPayments.reduce((sum, p) => sum + (Number(p.discountPortion) || 0), 0);
+  loan.totalCollected = totalCollectedValid;
+  loan.remainingBalance = Math.max(0, (Number(loan.totalPayable) || 0) - totalCollectedValid - totalDiscountValid);
+
+  if (loan.remainingBalance <= 0) {
+    loan.status = loan.foreclosure?.isForeclosed ? 'foreclosed' : 'completed';
+  } else {
+    const hasOverdue = loan.schedule.some(
+      (s) => s.status !== 'paid' && getISTDateStr(s.dueDate) < todayIST
+    );
+    loan.status = hasOverdue ? 'overdue' : 'active';
+  }
+};
+
 /**
  * 4. REVERSE / CANCEL EMI PAYMENT (Owner only)
  */
@@ -1029,89 +1149,13 @@ export const reverseEMIPayment = async (req, res, next) => {
       };
     }
 
-    const todayIST = getISTDateStr(new Date());
-
-    // Reset schedule and replay all remaining valid payments so earlier partial payments are preserved
-    loan.schedule.forEach((inst) => {
-      inst.paidAmount = 0;
-      inst.paidDate = null;
-      inst.paymentMode = '';
-      inst.receiptNo = '';
-      inst.status = getISTDateStr(inst.dueDate) < todayIST ? 'overdue' : 'pending';
-    });
-
     const validPayments = await EMIPayment.find({
       emiLoanId: loan._id,
       _id: { $ne: payment._id },
       status: { $ne: 'reversed' },
     }).sort({ paymentDate: 1, createdAt: 1 });
 
-    for (const vp of validPayments) {
-      let toAllocate = Number(vp.amount) || 0;
-      const vpNos = Array.isArray(vp.installmentNos) ? vp.installmentNos : [];
-
-      if (vpNos.includes(0)) {
-        loan.schedule.forEach((inst) => {
-          if (inst.status !== 'paid') {
-            inst.status = 'paid';
-            inst.paidAmount = inst.amount;
-            inst.paidDate = vp.paymentDate;
-            inst.paymentMode = vp.mode || '';
-            inst.receiptNo = vp.receiptNo || '';
-          }
-        });
-        continue;
-      }
-
-      // First allocate to installments explicitly listed on the receipt
-      for (const no of vpNos) {
-        if (toAllocate <= 0) break;
-        const targetInst = loan.schedule.find((s) => s.installmentNo === Number(no));
-        if (targetInst && targetInst.status !== 'paid') {
-          const instDue = Math.max(0, (targetInst.amount || 0) - (targetInst.paidAmount || 0));
-          const applied = Math.min(toAllocate, instDue);
-          if (applied > 0) {
-            targetInst.paidAmount = (targetInst.paidAmount || 0) + applied;
-            targetInst.status = targetInst.paidAmount >= targetInst.amount ? 'paid' : 'partial';
-            targetInst.paidDate = vp.paymentDate;
-            targetInst.paymentMode = vp.mode || '';
-            targetInst.receiptNo = vp.receiptNo || '';
-            toAllocate -= applied;
-          }
-        }
-      }
-
-      // Spill any remaining amount in schedule order
-      for (const inst of loan.schedule) {
-        if (toAllocate <= 0) break;
-        if (inst.status !== 'paid') {
-          const instDue = Math.max(0, (inst.amount || 0) - (inst.paidAmount || 0));
-          const applied = Math.min(toAllocate, instDue);
-          if (applied > 0) {
-            inst.paidAmount = (inst.paidAmount || 0) + applied;
-            inst.status = inst.paidAmount >= inst.amount ? 'paid' : 'partial';
-            inst.paidDate = vp.paymentDate;
-            inst.paymentMode = vp.mode || '';
-            inst.receiptNo = vp.receiptNo || '';
-            toAllocate -= applied;
-          }
-        }
-      }
-    }
-
-    const totalCollectedValid = validPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
-    const totalDiscountValid = validPayments.reduce((sum, p) => sum + (Number(p.discountPortion) || 0), 0);
-    loan.totalCollected = totalCollectedValid;
-    loan.remainingBalance = Math.max(0, (Number(loan.totalPayable) || 0) - totalCollectedValid - totalDiscountValid);
-
-    if (loan.remainingBalance <= 0) {
-      loan.status = loan.foreclosure?.isForeclosed ? 'foreclosed' : 'completed';
-    } else {
-      const hasOverdue = loan.schedule.some(
-        (s) => s.status !== 'paid' && getISTDateStr(s.dueDate) < todayIST
-      );
-      loan.status = hasOverdue ? 'overdue' : 'active';
-    }
+    replayEMIPaymentsOntoSchedule(loan, validPayments);
 
     await loan.save();
 
@@ -1134,6 +1178,109 @@ export const reverseEMIPayment = async (req, res, next) => {
     res.status(200).json({
       success: true,
       message: `Receipt ${payment.receiptNo} reversed successfully. Balance restored.`,
+      loan,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * 4b. EDIT / UPDATE EMI PAYMENT RECEIPT (Owner only)
+ */
+export const updateEMIPayment = async (req, res, next) => {
+  try {
+    const payment = await EMIPayment.findById(req.params.id);
+    if (!payment) {
+      return res.status(404).json({ success: false, message: 'EMI Payment receipt not found' });
+    }
+
+    if (payment.status === 'reversed') {
+      return res.status(400).json({ success: false, message: 'Reversed receipts cannot be edited.' });
+    }
+
+    const loan = await EMILoan.findById(payment.emiLoanId);
+    if (!loan) {
+      return res.status(404).json({ success: false, message: 'Associated EMI Loan not found' });
+    }
+
+    const { amount, paymentDate, mode, referenceNo, penaltyPortion, notes, installmentNos } = req.body;
+
+    if (amount !== undefined) {
+      const amtNum = Number(amount);
+      if (!Number.isFinite(amtNum) || amtNum < 1) {
+        return res.status(400).json({ success: false, message: 'Receipt amount must be at least ₹1.' });
+      }
+      const otherValid = await EMIPayment.find({
+        emiLoanId: loan._id,
+        _id: { $ne: payment._id },
+        status: { $ne: 'reversed' },
+      }).lean();
+      const otherCollected = otherValid.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+      const totalDiscount = otherValid.reduce((s, p) => s + (Number(p.discountPortion) || 0), 0) + (Number(payment.discountPortion) || 0);
+      const maxAllowed = Math.max(0, (Number(loan.totalPayable) || 0) - otherCollected - totalDiscount);
+      if (amtNum > maxAllowed) {
+        return res.status(400).json({
+          success: false,
+          message: `Updated amount (₹${amtNum}) exceeds available balance (₹${maxAllowed}).`,
+        });
+      }
+      payment.amount = amtNum;
+    }
+
+    if (paymentDate !== undefined && paymentDate) {
+      const parsedDate = new Date(paymentDate);
+      if (Number.isNaN(parsedDate.getTime())) {
+        return res.status(400).json({ success: false, message: 'Invalid paymentDate' });
+      }
+      payment.paymentDate = parsedDate;
+    }
+
+    if (mode !== undefined && ['cash', 'upi', 'cheque'].includes(mode)) {
+      payment.mode = mode;
+    }
+    if (referenceNo !== undefined) payment.referenceNo = String(referenceNo).trim();
+    if (penaltyPortion !== undefined) {
+      const penNum = Number(penaltyPortion);
+      if (!Number.isFinite(penNum) || penNum < 0) {
+        return res.status(400).json({ success: false, message: 'penaltyPortion must be non-negative' });
+      }
+      payment.penaltyPortion = penNum;
+    }
+    if (notes !== undefined) payment.notes = String(notes);
+    if (Array.isArray(installmentNos) && installmentNos.length > 0) {
+      payment.installmentNos = installmentNos.map((n) => Number(n)).filter((n) => Number.isFinite(n));
+    }
+
+    await payment.save();
+
+    const validPayments = await EMIPayment.find({
+      emiLoanId: loan._id,
+      status: { $ne: 'reversed' },
+    }).sort({ paymentDate: 1, createdAt: 1 });
+
+    replayEMIPaymentsOntoSchedule(loan, validPayments);
+    await loan.save();
+
+    await EMIAuditLog.create({
+      action: 'UPDATE_EMI_PAYMENT',
+      actorId: req.user._id,
+      actorName: req.user.name,
+      actorRole: req.user.role,
+      emiLoanId: loan._id,
+      receiptNo: payment.receiptNo,
+      details: {
+        amount: payment.amount,
+        mode: payment.mode,
+        paymentDate: payment.paymentDate,
+        notes: payment.notes,
+      },
+    });
+
+    res.status(200).json({
+      success: true,
+      message: `Receipt ${payment.receiptNo} updated successfully`,
+      payment,
       loan,
     });
   } catch (error) {
@@ -1336,6 +1483,121 @@ export const rescheduleInstallment = async (req, res, next) => {
     res.status(200).json({
       success: true,
       message: `Installment #${installmentNo} rescheduled to ${new Date(newDueDate).toLocaleDateString()}`,
+      loan,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateEMIInstallment = async (req, res, next) => {
+  try {
+    const { id, installmentNo } = req.params;
+    const { dueDate, amount, penaltyAmount, notes, status } = req.body;
+
+    const loan = await EMILoan.findById(id);
+    if (!loan) {
+      return res.status(404).json({ success: false, message: 'EMI Loan not found' });
+    }
+
+    const inst = loan.schedule.find((s) => s.installmentNo === Number(installmentNo));
+    if (!inst) {
+      return res.status(404).json({ success: false, message: `Installment #${installmentNo} not found` });
+    }
+
+    if (dueDate !== undefined && dueDate) {
+      const parsedDue = new Date(dueDate);
+      if (Number.isNaN(parsedDue.getTime())) {
+        return res.status(400).json({ success: false, message: 'Invalid due date' });
+      }
+      inst.dueDate = parsedDue;
+    }
+
+    if (amount !== undefined) {
+      const amtNum = Number(amount);
+      if (!Number.isFinite(amtNum) || amtNum < 0) {
+        return res.status(400).json({ success: false, message: 'Installment amount must be non-negative' });
+      }
+      if (amtNum < (Number(inst.paidAmount) || 0)) {
+        return res.status(400).json({
+          success: false,
+          message: `Amount (₹${amtNum}) cannot be less than already paid (₹${inst.paidAmount})`,
+        });
+      }
+      const prevAmt = Number(inst.amount) || 0;
+      inst.amount = amtNum;
+      if (prevAmt > 0) {
+        const ratio = amtNum / prevAmt;
+        inst.principalPart = Math.round((Number(inst.principalPart) || 0) * ratio);
+        inst.interestPart = Math.max(0, amtNum - inst.principalPart);
+      } else {
+        inst.principalPart = amtNum;
+        inst.interestPart = 0;
+      }
+    }
+
+    if (penaltyAmount !== undefined) {
+      const penNum = Number(penaltyAmount);
+      if (!Number.isFinite(penNum) || penNum < 0) {
+        return res.status(400).json({ success: false, message: 'Penalty must be non-negative' });
+      }
+      inst.penaltyAmount = penNum;
+    }
+
+    if (notes !== undefined) {
+      inst.notes = String(notes);
+    }
+
+    const todayIST = getISTDateStr(new Date());
+    if (status !== undefined && ['pending', 'paid', 'partial', 'overdue', 'rescheduled'].includes(status)) {
+      inst.status = status;
+    } else if (Number(inst.paidAmount || 0) >= Number(inst.amount || 0) && Number(inst.amount || 0) > 0) {
+      inst.status = 'paid';
+    } else if (Number(inst.paidAmount || 0) > 0) {
+      inst.status = 'partial';
+    } else if (dueDate !== undefined) {
+      inst.status = getISTDateStr(inst.dueDate) < todayIST ? 'overdue' : 'rescheduled';
+    }
+
+    loan.totalPayable = loan.schedule.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+    loan.totalInterest = Math.max(0, loan.totalPayable - (Number(loan.principal) || 0));
+    loan.totalPenalties = loan.schedule.reduce((s, i) => s + (Number(i.penaltyAmount) || 0), 0);
+    loan.remainingBalance = Math.max(
+      0,
+      loan.totalPayable - (Number(loan.totalCollected) || 0) - (Number(loan.foreclosure?.discountGiven) || 0)
+    );
+    if (loan.schedule.length > 0) {
+      loan.endDate = loan.schedule[loan.schedule.length - 1].dueDate;
+    }
+    if (loan.remainingBalance <= 0) {
+      loan.status = loan.foreclosure?.isForeclosed ? 'foreclosed' : 'completed';
+    } else {
+      const hasOverdue = loan.schedule.some(
+        (s) => s.status !== 'paid' && getISTDateStr(s.dueDate) < todayIST
+      );
+      loan.status = hasOverdue ? 'overdue' : 'active';
+    }
+
+    await loan.save();
+
+    await EMIAuditLog.create({
+      action: 'UPDATE_EMI_INSTALLMENT',
+      actorId: req.user._id,
+      actorName: req.user.name,
+      actorRole: req.user.role,
+      emiLoanId: loan._id,
+      details: {
+        installmentNo: inst.installmentNo,
+        dueDate: inst.dueDate,
+        amount: inst.amount,
+        penaltyAmount: inst.penaltyAmount,
+        status: inst.status,
+      },
+    });
+
+    res.status(200).json({
+      success: true,
+      message: `Installment #${inst.installmentNo} updated successfully`,
       loan,
     });
   } catch (error) {
@@ -1600,12 +1862,74 @@ export const updateEMILoan = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'EMI loan not found' });
     }
 
-    const { customerName, customerPhone, customerArea, assignedAgentId, notes, status } = req.body;
-    if (customerName !== undefined) loan.customerName = customerName;
-    if (customerPhone !== undefined) loan.customerPhone = customerPhone;
-    if (customerArea !== undefined) loan.customerArea = customerArea;
-    if (notes !== undefined) loan.notes = notes;
-    if (status !== undefined) loan.status = status;
+    const {
+      customerName,
+      customerPhone,
+      customerArea,
+      assignedAgentId,
+      notes,
+      status,
+      latePenaltyPerDay,
+      documentationCharges,
+      product,
+      principal,
+      interestRatePercent,
+      interestCalculationType,
+      interestMode,
+      interestAmount,
+      interestBasis,
+      tenureMonths,
+      startDate,
+      recalculateSchedule,
+    } = req.body;
+
+    if (customerName !== undefined) loan.customerName = String(customerName).trim();
+    if (customerPhone !== undefined) loan.customerPhone = String(customerPhone).trim();
+    if (customerArea !== undefined) loan.customerArea = String(customerArea).trim();
+    if (notes !== undefined) loan.notes = String(notes);
+    if (status !== undefined && ['active', 'completed', 'overdue', 'foreclosed', 'defaulted'].includes(status)) {
+      loan.status = status;
+    }
+
+    if (latePenaltyPerDay !== undefined) {
+      const pen = Number(latePenaltyPerDay);
+      if (!Number.isFinite(pen) || pen < 0) {
+        return res.status(400).json({ success: false, message: 'latePenaltyPerDay must be non-negative' });
+      }
+      loan.latePenaltyPerDay = pen;
+    }
+
+    if (documentationCharges !== undefined) {
+      const docChg = Number(documentationCharges);
+      if (!Number.isFinite(docChg) || docChg < 0) {
+        return res.status(400).json({ success: false, message: 'documentationCharges must be non-negative' });
+      }
+      loan.documentationCharges = docChg;
+      loan.totalCharges = docChg;
+    }
+
+    if (product && typeof product === 'object') {
+      const currentProduct = loan.product ? (loan.product.toObject ? loan.product.toObject() : loan.product) : {};
+      const nextPrice = product.price !== undefined ? Math.max(0, Number(product.price) || 0) : (currentProduct.price || 0);
+      const nextDown = product.downPayment !== undefined ? Math.max(0, Number(product.downPayment) || 0) : (currentProduct.downPayment || 0);
+      const nextFinance =
+        product.financeAmount !== undefined
+          ? Math.max(0, Number(product.financeAmount) || 0)
+          : (nextPrice > 0 ? Math.max(0, nextPrice - nextDown) : (currentProduct.financeAmount || loan.principal));
+
+      loan.product = {
+        ...currentProduct,
+        name: product.name !== undefined ? String(product.name).trim() : (currentProduct.name || ''),
+        brandModel: product.brandModel !== undefined ? String(product.brandModel).trim() : (currentProduct.brandModel || ''),
+        category: product.category !== undefined ? String(product.category).trim() : (currentProduct.category || ''),
+        serialImei: product.serialImei !== undefined ? String(product.serialImei).trim() : (currentProduct.serialImei || ''),
+        serialPhotoUrl: product.serialPhotoUrl !== undefined ? product.serialPhotoUrl : (currentProduct.serialPhotoUrl || ''),
+        price: nextPrice,
+        downPayment: nextDown,
+        financeAmount: nextFinance,
+      };
+    }
+
     if (assignedAgentId !== undefined) {
       if (assignedAgentId && mongoose.Types.ObjectId.isValid(assignedAgentId)) {
         const agent = await User.findById(assignedAgentId);
@@ -1617,8 +1941,104 @@ export const updateEMILoan = async (req, res, next) => {
       }
     }
 
+    const termsChanged =
+      recalculateSchedule === true ||
+      (principal !== undefined && Number(principal) !== Number(loan.principal)) ||
+      (interestRatePercent !== undefined && Number(interestRatePercent) !== Number(loan.interestRatePercent)) ||
+      (interestCalculationType !== undefined && interestCalculationType !== loan.interestCalculationType) ||
+      (interestMode !== undefined && interestMode !== loan.interestMode) ||
+      (interestAmount !== undefined && Number(interestAmount) !== Number(loan.interestAmount || 0)) ||
+      (interestBasis !== undefined && interestBasis !== loan.interestBasis) ||
+      (tenureMonths !== undefined && Number(tenureMonths) !== Number(loan.tenureMonths)) ||
+      (startDate !== undefined && getISTDateStr(startDate) !== getISTDateStr(loan.startDate));
+
+    if (termsChanged) {
+      if (Number(loan.totalCollected || 0) > 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Cannot recalculate principal, interest, or tenure after payments have been recorded. Edit individual installments or reverse payments first.',
+        });
+      }
+
+      const nextPrincipal = principal !== undefined ? Number(principal) : Number(loan.principal);
+      const nextRate = interestRatePercent !== undefined ? Number(interestRatePercent) : Number(loan.interestRatePercent);
+      const nextTenure = tenureMonths !== undefined ? Number(tenureMonths) : Number(loan.tenureMonths);
+      const nextMethod =
+        interestCalculationType !== undefined && ['reducing', 'flat'].includes(interestCalculationType)
+          ? interestCalculationType
+          : (loan.interestCalculationType || 'reducing');
+      const nextMode =
+        interestMode !== undefined && ['rate', 'amount'].includes(interestMode)
+          ? interestMode
+          : (loan.interestMode || 'rate');
+      const nextIntAmt = interestAmount !== undefined ? Number(interestAmount) : Number(loan.interestAmount || 0);
+      const nextBasis =
+        interestBasis !== undefined && ['total', 'monthly'].includes(interestBasis)
+          ? interestBasis
+          : (loan.interestBasis || 'total');
+      const nextStart = startDate ? new Date(startDate) : new Date(loan.startDate);
+
+      if (!Number.isFinite(nextPrincipal) || nextPrincipal < 1) {
+        return res.status(400).json({ success: false, message: 'Principal must be at least ₹1' });
+      }
+      if (!Number.isFinite(nextRate) || nextRate < 0) {
+        return res.status(400).json({ success: false, message: 'Interest rate must be non-negative' });
+      }
+      if (!Number.isFinite(nextTenure) || nextTenure < 1) {
+        return res.status(400).json({ success: false, message: 'Tenure must be at least 1 month' });
+      }
+      if (Number.isNaN(nextStart.getTime())) {
+        return res.status(400).json({ success: false, message: 'Invalid start date' });
+      }
+
+      const newSchedule = generateEMISchedule(nextPrincipal, nextRate, nextTenure, nextMethod, nextStart, {
+        interestMode: nextMode,
+        interestAmount: nextIntAmt,
+        interestBasis: nextBasis,
+      });
+
+      const totalPayable = newSchedule.reduce((s, row) => s + (Number(row.amount) || 0), 0);
+      const totalInterest = Math.max(0, totalPayable - nextPrincipal);
+      const emiAmt = newSchedule[0]?.amount || Math.round(totalPayable / nextTenure);
+      const endDate = newSchedule.length > 0 ? newSchedule[newSchedule.length - 1].dueDate : nextStart;
+
+      loan.principal = nextPrincipal;
+      loan.interestRatePercent = nextRate;
+      loan.interestCalculationType = nextMethod;
+      loan.method = nextMethod;
+      loan.interestMode = nextMode;
+      loan.interestAmount = nextIntAmt;
+      loan.interestBasis = nextBasis;
+      loan.tenureMonths = nextTenure;
+      loan.startDate = nextStart;
+      loan.endDate = endDate;
+      loan.installmentAmount = emiAmt;
+      loan.totalPayable = totalPayable;
+      loan.totalInterest = totalInterest;
+      loan.remainingBalance = totalPayable;
+      loan.schedule = newSchedule;
+    }
+
     await loan.save();
-    res.status(200).json({ success: true, message: 'EMI loan updated', loan });
+
+    await EMIAuditLog.create({
+      action: 'UPDATE_EMI_LOAN',
+      actorId: req.user._id,
+      actorName: req.user.name,
+      actorRole: req.user.role,
+      emiLoanId: loan._id,
+      details: {
+        emiNo: loan.emiNo,
+        termsRecalculated: termsChanged,
+        status: loan.status,
+      },
+    });
+
+    const populatedLoan = await EMILoan.findById(loan._id)
+      .populate('customerId')
+      .populate('assignedAgentId', 'name username phone');
+
+    res.status(200).json({ success: true, message: 'EMI loan updated', loan: populatedLoan });
   } catch (error) {
     next(error);
   }
@@ -1662,17 +2082,40 @@ export const updateEMICustomer = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'EMI customer not found' });
     }
 
-    const { name, tamilName, phone, altPhone, address, area, idProofType, idProofNumber, guarantor, notes } = req.body;
+    const {
+      name,
+      tamilName,
+      phone,
+      altPhone,
+      fatherOrSpouseName,
+      doorNo,
+      street,
+      villageTown,
+      address,
+      area,
+      occupation,
+      idProofType,
+      idProofNumber,
+      guarantor,
+      notes,
+      status,
+    } = req.body;
     if (name !== undefined) customer.name = name.trim();
     if (tamilName !== undefined) customer.tamilName = tamilName.trim();
     if (phone !== undefined) customer.phone = phone.trim();
     if (altPhone !== undefined) customer.altPhone = altPhone.trim();
+    if (fatherOrSpouseName !== undefined) customer.fatherOrSpouseName = fatherOrSpouseName.trim();
+    if (doorNo !== undefined) customer.doorNo = doorNo.trim();
+    if (street !== undefined) customer.street = street.trim();
+    if (villageTown !== undefined) customer.villageTown = villageTown.trim();
     if (address !== undefined) customer.address = address.trim();
     if (area !== undefined) customer.area = area.trim();
+    if (occupation !== undefined) customer.occupation = occupation.trim();
     if (idProofType !== undefined) customer.idProofType = idProofType;
     if (idProofNumber !== undefined) customer.idProofNumber = idProofNumber.trim();
     if (guarantor !== undefined) customer.guarantor = guarantor;
     if (notes !== undefined) customer.notes = notes;
+    if (status !== undefined && ['active', 'blocked', 'inactive'].includes(status)) customer.status = status;
 
     await customer.save();
     res.status(200).json({ success: true, message: 'Borrower updated', customer });

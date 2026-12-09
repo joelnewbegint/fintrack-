@@ -2919,6 +2919,29 @@ export const api = {
     throw new Error(res.error || res.data?.message || 'Failed to save product');
   },
 
+  updateEMIProduct: async (id, productData) => {
+    const res = await safeFetchJson(`/api/emi/products/${id}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(productData),
+    });
+    if (res.ok && res.data?.product) {
+      return { success: true, product: res.data.product, message: res.data.message };
+    }
+    throw new Error(res.error || res.data?.message || 'Failed to update product');
+  },
+
+  deleteEMIProduct: async (id) => {
+    const res = await safeFetchJson(`/api/emi/products/${id}`, {
+      method: 'DELETE',
+      headers: getHeaders(),
+    });
+    if (res.ok && res.data?.success) {
+      return { success: true, message: res.data.message };
+    }
+    throw new Error(res.error || res.data?.message || 'Failed to delete product');
+  },
+
   createEMILoan: async (loanData) => {
     const res = await safeFetchJson('/api/emi/loans', {
       method: 'POST',
@@ -2980,6 +3003,18 @@ export const api = {
     }
   },
 
+  updateEMIPayment: async (paymentId, paymentData) => {
+    const res = await safeFetchJson(`/api/emi/payments/${paymentId}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(paymentData),
+    });
+    if (res.ok && res.data?.success) {
+      return { success: true, payment: res.data.payment, loan: res.data.loan, message: res.data.message };
+    }
+    throw new Error(res.error || res.data?.message || 'Failed to update EMI payment');
+  },
+
   reverseEMIPayment: async (paymentId, reason) => {
     const res = await safeFetchJson(`/api/emi/payments/${paymentId}/reverse`, {
       method: 'POST',
@@ -3022,6 +3057,18 @@ export const api = {
       return { success: true, loan: res.data.loan, message: res.data.message };
     }
     throw new Error(res.error || res.data?.message || 'Failed to reschedule installment');
+  },
+
+  updateEMIInstallment: async (loanId, installmentNo, data) => {
+    const res = await safeFetchJson(`/api/emi/loans/${loanId}/installments/${installmentNo}`, {
+      method: 'PUT',
+      headers: getHeaders(),
+      body: JSON.stringify(data),
+    });
+    if (res.ok && res.data?.loan) {
+      return { success: true, loan: res.data.loan, message: res.data.message };
+    }
+    throw new Error(res.error || res.data?.message || 'Failed to update installment');
   },
 
   getEMICustomers: async (params = {}) => {

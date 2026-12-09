@@ -18,9 +18,12 @@ import {
   Share2,
   X,
   Trash2,
+  Pencil,
 } from 'lucide-react';
 import { openWhatsApp, generateEMIWhatsAppMessage } from '../../utils/emiWhatsapp';
 import { generateEMIAgreementPdf } from '../../utils/emiAgreementPdf';
+import EditEMILoanModal from './EditEMILoanModal';
+import EditEMIReceiptModal from './EditEMIReceiptModal';
 
 const formatInstNos = (p) => {
   if (Array.isArray(p?.installmentNos) && p.installmentNos.length > 0) {
@@ -68,6 +71,12 @@ export const EMIDetail = ({
 
   // Receipt popup modal state
   const [selectedReceiptForPopup, setSelectedReceiptForPopup] = useState(null);
+
+  // Edit modals state
+  const [editLoanSection, setEditLoanSection] = useState(null); // 'account' | 'product' | 'terms' | null
+  const [editingReceipt, setEditingReceipt] = useState(null);
+  const [editingInst, setEditingInst] = useState(null);
+  const [savingInst, setSavingInst] = useState(false);
 
   const showNotice = useCallback((text, type = 'success') => {
     setToast({ text, type });
@@ -285,6 +294,31 @@ VK Banker's & Finance, Madhanur, Tamil Nadu`;
     }
   };
 
+  const handleConfirmEditInstallment = async (e) => {
+    e.preventDefault();
+    if (!isOwner || !editingInst) return;
+    try {
+      setSavingInst(true);
+      const res = await api.updateEMIInstallment(loanId, editingInst.installmentNo, {
+        dueDate: editingInst.dueDate,
+        amount: Number(editingInst.amount),
+        penaltyAmount: Number(editingInst.penaltyAmount) || 0,
+        status: editingInst.status,
+        notes: editingInst.notes,
+      });
+      if (res.success) {
+        setEditingInst(null);
+        notifyEmiUpdated();
+        fetchLoanData();
+        showNotice(`Installment #${editingInst.installmentNo} updated.`);
+      }
+    } catch (err) {
+      showNotice(err.message || 'Failed to update installment', 'error');
+    } finally {
+      setSavingInst(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="py-24 text-center">
@@ -402,6 +436,17 @@ VK Banker's & Finance, Madhanur, Tamil Nadu`;
             >
               <Zap className="w-3.5 h-3.5 text-amber-600" />
               <span>{foreclosureLoading ? 'Loading...' : 'Foreclosure Quote'}</span>
+            </button>
+          )}
+
+          {isOwner && (
+            <button
+              onClick={() => setEditLoanSection('account')}
+              className="h-9 px-3.5 rounded-xl bg-[#EAF5FF] hover:bg-[#D5E9FA] border border-[#D5E9FA] text-[#0878D1] text-xs font-bold transition flex items-center space-x-1.5"
+              title="Edit EMI Account"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              <span>Edit Account</span>
             </button>
           )}
 
@@ -545,6 +590,27 @@ VK Banker's & Finance, Madhanur, Tamil Nadu`;
                     </div>
 
                     <div className="flex items-center space-x-2">
+                      {isOwner && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingInst({
+                              installmentNo: inst.installmentNo,
+                              dueDate: inst.dueDate ? new Date(inst.dueDate).toISOString().split('T')[0] : '',
+                              amount: Number(inst.amount || 0),
+                              penaltyAmount: Number(inst.penaltyAmount || 0),
+                              status: inst.status || 'pending',
+                              notes: inst.notes || '',
+                            })
+                          }
+                          className="text-[11px] font-bold text-[#0878D1] hover:bg-[#EAF5FF] px-2 py-1.5 rounded-lg border border-[#D5E9FA] bg-white flex items-center space-x-1 transition"
+                          title="Edit installment amount, date, penalty, or status"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>Edit</span>
+                        </button>
+                      )}
+
                       {!isPaid && (
                         <>
                           {isOwner && (
@@ -667,7 +733,16 @@ VK Banker's & Finance, Madhanur, Tamil Nadu`;
                           <Printer className="w-3.5 h-3.5" />
                         </button>
 
-                        {/* Owner-only Payment Reversal */}
+                        {/* Owner-only Payment Edit & Reversal */}
+                        {isOwner && !isReversed && (
+                          <button
+                            onClick={() => setEditingReceipt(p)}
+                            className="p-1.5 rounded-lg bg-[#F3F9FF] hover:bg-[#EAF5FF] border border-[#D5E9FA] text-[#0878D1] transition"
+                            title="Edit this payment entry"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         {isOwner && !isReversed && (
                           <button
                             onClick={() => {
@@ -693,9 +768,21 @@ VK Banker's & Finance, Madhanur, Tamil Nadu`;
         {/* Right Column: Customer Particulars */}
         <div className="space-y-5">
           <div className="glass-card rounded-[24px] p-5 border border-[#D5E9FA]/80 space-y-3">
-            <h3 className="text-xs font-bold text-[#183653] uppercase tracking-wider">
-              Customer Information / விவரம்
-            </h3>
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold text-[#183653] uppercase tracking-wider">
+                Customer Information / விவரம்
+              </h3>
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={() => setEditLoanSection('account')}
+                  className="text-[11px] font-bold text-[#0878D1] hover:underline flex items-center space-x-1"
+                >
+                  <Pencil className="w-3 h-3" />
+                  <span>Edit</span>
+                </button>
+              )}
+            </div>
 
             <div className="space-y-2 text-xs">
               <div className="flex justify-between py-1.5 border-b border-[#D5E9FA]/60">
@@ -735,9 +822,21 @@ VK Banker's & Finance, Madhanur, Tamil Nadu`;
 
           {loan.product?.name && (
             <div className="glass-card rounded-[24px] p-5 border border-[#D5E9FA]/80 space-y-3">
-              <h3 className="text-xs font-bold text-[#183653] uppercase tracking-wider">
-                Product Information / பொருள் விவரம்
-              </h3>
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold text-[#183653] uppercase tracking-wider">
+                  Product Information / பொருள் விவரம்
+                </h3>
+                {isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => setEditLoanSection('product')}
+                    className="text-[11px] font-bold text-[#0878D1] hover:underline flex items-center space-x-1"
+                  >
+                    <Pencil className="w-3 h-3" />
+                    <span>Edit</span>
+                  </button>
+                )}
+              </div>
 
               <div className="space-y-2 text-xs">
                 <div className="flex justify-between py-1.5 border-b border-[#D5E9FA]/60">
@@ -1127,6 +1226,128 @@ VK Banker's & Finance, Madhanur, Tamil Nadu`;
           </div>
         </div>
       )}
+
+      {/* Edit Installment Modal */}
+      {editingInst && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#064B8E]/45 backdrop-blur-sm"
+          onClick={() => setEditingInst(null)}
+        >
+          <form
+            onSubmit={handleConfirmEditInstallment}
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-sm w-full bg-white rounded-3xl p-6 shadow-2xl border border-[#D5E9FA] space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-[#EAF5FF] pb-3">
+              <h3 className="font-bold text-[#183653] text-sm flex items-center space-x-2">
+                <Pencil className="w-4 h-4 text-[#0878D1]" />
+                <span>Edit Installment #{editingInst.installmentNo}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingInst(null)}
+                className="w-7 h-7 rounded-lg text-[#647C95] hover:text-[#183653] hover:bg-[#EAF5FF] flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-[#183653] mb-1">Due Date</label>
+                <input
+                  type="date"
+                  required
+                  value={editingInst.dueDate}
+                  onChange={(e) => setEditingInst({ ...editingInst, dueDate: e.target.value })}
+                  className="w-full h-10 px-3 rounded-xl border border-[#D5E9FA] bg-[#F3F9FF]/60 text-xs font-bold text-[#183653] outline-none focus:border-[#0878D1]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#183653] mb-1">Amount (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  required
+                  value={editingInst.amount}
+                  onChange={(e) => setEditingInst({ ...editingInst, amount: e.target.value })}
+                  className="w-full h-10 px-3 rounded-xl border border-[#D5E9FA] bg-[#F3F9FF]/60 text-xs font-bold text-[#183653] outline-none focus:border-[#0878D1]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-[#183653] mb-1">Penalty (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={editingInst.penaltyAmount}
+                  onChange={(e) => setEditingInst({ ...editingInst, penaltyAmount: e.target.value })}
+                  className="w-full h-10 px-3 rounded-xl border border-[#D5E9FA] bg-[#F3F9FF]/60 text-xs font-semibold text-[#183653] outline-none focus:border-[#0878D1]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#183653] mb-1">Status</label>
+                <select
+                  value={editingInst.status}
+                  onChange={(e) => setEditingInst({ ...editingInst, status: e.target.value })}
+                  className="w-full h-10 px-3 rounded-xl border border-[#D5E9FA] bg-[#F3F9FF]/60 text-xs font-bold text-[#183653] outline-none focus:border-[#0878D1]"
+                >
+                  <option value="pending">Pending / Due</option>
+                  <option value="overdue">Overdue</option>
+                  <option value="rescheduled">Rescheduled</option>
+                  <option value="partial">Partial</option>
+                  <option value="paid">Paid</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#183653] mb-1">Notes</label>
+              <input
+                type="text"
+                value={editingInst.notes}
+                onChange={(e) => setEditingInst({ ...editingInst, notes: e.target.value })}
+                placeholder="Installment note..."
+                className="w-full h-10 px-3 rounded-xl border border-[#D5E9FA] bg-[#F3F9FF]/60 text-xs text-[#183653] outline-none focus:border-[#0878D1]"
+              />
+            </div>
+
+            <div className="flex items-center space-x-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setEditingInst(null)}
+                className="flex-1 h-10 rounded-xl bg-[#F3F9FF] hover:bg-[#EAF5FF] text-xs font-bold text-[#647C95]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingInst}
+                className="flex-1 h-10 rounded-xl bg-gradient-to-r from-[#0878D1] to-[#064B8E] text-xs font-bold text-white shadow-sm disabled:opacity-60"
+              >
+                {savingInst ? 'Saving...' : 'Save Installment'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <EditEMILoanModal
+        isOpen={Boolean(editLoanSection)}
+        loan={loan}
+        initialSection={editLoanSection || 'account'}
+        onClose={() => setEditLoanSection(null)}
+        onSuccess={() => fetchLoanData()}
+      />
+
+      <EditEMIReceiptModal
+        isOpen={Boolean(editingReceipt)}
+        payment={editingReceipt}
+        onClose={() => setEditingReceipt(null)}
+        onSuccess={() => fetchLoanData()}
+      />
     </div>
   );
 };

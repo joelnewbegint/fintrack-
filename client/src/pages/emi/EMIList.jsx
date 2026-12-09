@@ -14,9 +14,11 @@ import {
   User,
   Trash2,
   Upload,
+  Pencil,
 } from 'lucide-react';
 import { openWhatsApp, generateEMIWhatsAppMessage } from '../../utils/emiWhatsapp';
 import ImportEMICSVModal from './ImportEMICSVModal';
+import EditEMILoanModal from './EditEMILoanModal';
 
 export const EMIList = ({
   initialTab = 'active',
@@ -35,6 +37,7 @@ export const EMIList = ({
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
+  const [editingLoan, setEditingLoan] = useState(null);
   const [counts, setCounts] = useState({ due_today: 0, active: 0, overdue: 0, completed: 0, all: 0 });
 
   useEffect(() => {
@@ -465,6 +468,17 @@ export const EMIList = ({
                     {isOwner && (
                       <button
                         type="button"
+                        onClick={() => setEditingLoan(loan)}
+                        className="p-2 rounded-xl bg-[#F3F9FF] hover:bg-[#EAF5FF] border border-[#D5E9FA] text-[#0878D1] transition"
+                        title="Edit EMI Loan"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+
+                    {isOwner && (
+                      <button
+                        type="button"
                         onClick={() => handleDeleteLoan(loan)}
                         className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 transition"
                         title="Delete EMI Loan"
@@ -503,6 +517,16 @@ export const EMIList = ({
       <ImportEMICSVModal
         isOpen={showImportModal}
         onClose={() => setShowImportModal(false)}
+        onSuccess={() => {
+          fetchLoans(false);
+          fetchCounts();
+        }}
+      />
+
+      <EditEMILoanModal
+        isOpen={Boolean(editingLoan)}
+        loan={editingLoan}
+        onClose={() => setEditingLoan(null)}
         onSuccess={() => {
           fetchLoans(false);
           fetchCounts();

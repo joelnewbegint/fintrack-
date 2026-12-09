@@ -16,7 +16,9 @@ import {
   RefreshCw,
   Trash2,
   X,
+  Pencil,
 } from 'lucide-react';
+import EditEMILoanModal from './EditEMILoanModal';
 import {
   ResponsiveContainer,
   BarChart,
@@ -48,6 +50,19 @@ export const EMIDashboard = ({
   // Owner-only clean sample/test EMI data modal
   const [showClearModal, setShowClearModal] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [editingLoan, setEditingLoan] = useState(null);
+
+  const openEditLoanById = async (targetLoanId) => {
+    if (!isOwner || !targetLoanId) return;
+    try {
+      const res = await api.getEMILoanById(targetLoanId);
+      if (res.success && res.loan) {
+        setEditingLoan(res.loan);
+      }
+    } catch (e) {
+      alert(e.message || 'Could not load EMI account for editing');
+    }
+  };
 
   const fetchStats = async (silent = false) => {
     try {
@@ -499,6 +514,17 @@ export const EMIDashboard = ({
                       </>
                     )}
 
+                    {isOwner && (
+                      <button
+                        type="button"
+                        onClick={() => openEditLoanById(item.loanId)}
+                        title="Edit EMI Account"
+                        className="p-2 rounded-xl bg-[#F3F9FF] hover:bg-[#EAF5FF] border border-[#D5E9FA] text-[#0878D1] transition"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => onOpenCollectModal && onOpenCollectModal(item)}
@@ -598,6 +624,17 @@ export const EMIDashboard = ({
                           <MessageCircle className="w-4 h-4" />
                         </button>
                       </>
+                    )}
+
+                    {isOwner && (
+                      <button
+                        type="button"
+                        onClick={() => openEditLoanById(od.loanId)}
+                        title="Edit EMI Account"
+                        className="p-2 rounded-xl bg-white hover:bg-[#EAF5FF] border border-[#D5E9FA] text-[#0878D1] transition"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
                     )}
 
                     <button
@@ -736,6 +773,17 @@ export const EMIDashboard = ({
                           </button>
                         )}
 
+                        {isOwner && (
+                          <button
+                            type="button"
+                            onClick={() => openEditLoanById(item.loanId)}
+                            title="Edit EMI Account"
+                            className="p-2 rounded-xl bg-[#F3F9FF] hover:bg-[#EAF5FF] border border-[#D5E9FA] text-[#0878D1] transition"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                        )}
+
                         <button
                           type="button"
                           onClick={() => onOpenCollectModal && onOpenCollectModal(item)}
@@ -820,6 +868,16 @@ export const EMIDashboard = ({
                               title="Send WhatsApp Reminder"
                             >
                               <MessageCircle className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {isOwner && (
+                            <button
+                              type="button"
+                              onClick={() => openEditLoanById(od.loanId)}
+                              className="p-1 rounded-lg text-[#0878D1] hover:bg-[#EAF5FF]"
+                              title="Edit EMI Account"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
                             </button>
                           )}
                           <button
@@ -927,6 +985,13 @@ export const EMIDashboard = ({
           </div>
         </div>
       )}
+
+      <EditEMILoanModal
+        isOpen={Boolean(editingLoan)}
+        loan={editingLoan}
+        onClose={() => setEditingLoan(null)}
+        onSuccess={() => fetchStats(false)}
+      />
     </div>
   );
 };
