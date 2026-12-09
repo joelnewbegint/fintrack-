@@ -24,6 +24,11 @@ const evidenceSchema = new mongoose.Schema(
       required: [true, 'File type is required'],
       enum: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'],
     },
+    file_data: {
+      type: Buffer,
+      select: false,
+      default: null,
+    },
     note: {
       type: String,
       trim: true,

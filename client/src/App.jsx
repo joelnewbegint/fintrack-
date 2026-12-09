@@ -871,7 +871,7 @@ export function App() {
                 <Evidence
                   onSelectLoan={(id) => {
                     setSelectedLoanId(id);
-                    setActiveTab('loan-detail');
+                    setActiveTab('loans');
                     try { window.history.pushState({}, '', `/loans/${id}`); } catch (e) {}
                   }}
                 />

@@ -11,7 +11,7 @@ import {
   AlertCircle,
   Paperclip,
 } from 'lucide-react';
-import api, { getApiBaseUrl } from '../../services/api';
+import api from '../../services/api';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
@@ -27,11 +27,42 @@ export default function LoanEvidenceSection({ parentId }) {
   const [selectedFile, setSelectedFile] = useState(null);
   const [error, setError] = useState('');
   const fileInputRef = useRef(null);
+  const [blobUrls, setBlobUrls] = useState({});
+  const blobUrlsRef = useRef({});
 
-  const resolveFileUrl = (fileUrl) => {
-    if (!fileUrl) return '';
-    if (/^https?:\/\//i.test(fileUrl)) return fileUrl;
-    return `${getApiBaseUrl()}${fileUrl.startsWith('/') ? '' : '/'}${fileUrl}`;
+  useEffect(() => {
+    let cancelled = false;
+    items.forEach((item) => {
+      if (!item?.id || !item?.file_url || blobUrlsRef.current[item.id]) return;
+      api
+        .fetchEvidenceBlobUrl(item.file_url)
+        .then((objUrl) => {
+          if (cancelled || !objUrl) {
+            if (objUrl && objUrl.startsWith('blob:')) URL.revokeObjectURL(objUrl);
+            return;
+          }
+          blobUrlsRef.current[item.id] = objUrl;
+          setBlobUrls((prev) => ({ ...prev, [item.id]: objUrl }));
+        })
+        .catch(() => {});
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [items]);
+
+  useEffect(() => {
+    return () => {
+      Object.values(blobUrlsRef.current).forEach((u) => {
+        if (u && u.startsWith('blob:')) URL.revokeObjectURL(u);
+      });
+      blobUrlsRef.current = {};
+    };
+  }, []);
+
+  const resolveFileUrl = (item) => {
+    if (!item) return '';
+    return blobUrls[item.id] || '';
   };
 
   const loadEvidence = async () => {
@@ -208,7 +239,7 @@ export default function LoanEvidenceSection({ parentId }) {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {items.map((item) => {
             const isPdf = item.file_type === 'application/pdf';
-            const fullUrl = resolveFileUrl(item.file_url);
+            const fullUrl = resolveFileUrl(item);
             return (
               <div
                 key={item.id}
@@ -223,12 +254,14 @@ export default function LoanEvidenceSection({ parentId }) {
                   >
                     {isPdf ? (
                       <FileText className="w-6 h-6 text-rose-600" />
-                    ) : (
+                    ) : fullUrl ? (
                       <img
                         src={fullUrl}
                         alt={item.note || 'Evidence'}
                         className="w-full h-full object-cover"
                       />
+                    ) : (
+                      <ImageIcon className="w-5 h-5 text-[#647C95]" />
                     )}
                   </button>
                   <div className="min-w-0 flex-1">
@@ -296,7 +329,7 @@ export default function LoanEvidenceSection({ parentId }) {
               </div>
               <div className="flex items-center space-x-2 shrink-0">
                 <a
-                  href={resolveFileUrl(previewItem.file_url)}
+                  href={resolveFileUrl(previewItem) || '#'}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="px-2.5 py-1 rounded-lg bg-[#EAF5FF] text-[#0878D1] text-xs font-bold flex items-center space-x-1"
@@ -314,15 +347,17 @@ export default function LoanEvidenceSection({ parentId }) {
               </div>
             </div>
             <div className="p-4 bg-slate-50 dark:bg-slate-950 flex items-center justify-center max-h-[75vh] overflow-auto">
-              {previewItem.file_type === 'application/pdf' ? (
+              {!resolveFileUrl(previewItem) ? (
+                <div className="py-10 text-xs text-[#647C95]">Loading preview...</div>
+              ) : previewItem.file_type === 'application/pdf' ? (
                 <iframe
-                  src={resolveFileUrl(previewItem.file_url)}
+                  src={resolveFileUrl(previewItem)}
                   title="Evidence PDF"
                   className="w-full h-[65vh] rounded-lg border border-[#D5E9FA] bg-white"
                 />
               ) : (
                 <img
-                  src={resolveFileUrl(previewItem.file_url)}
+                  src={resolveFileUrl(previewItem)}
                   alt={previewItem.note || 'Evidence'}
                   className="max-h-[68vh] w-auto rounded-lg object-contain"
                 />

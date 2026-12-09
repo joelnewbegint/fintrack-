@@ -1,7 +1,7 @@
 import express from 'express';
 import { protect } from '../middleware/auth.js';
 import { FEATURES } from '../config/featureFlags.js';
-import { listAllEvidence, listEvidence, uploadEvidence, deleteEvidence } from '../controllers/evidenceController.js';
+import { listAllEvidence, listEvidence, getEvidenceFile, uploadEvidence, deleteEvidence } from '../controllers/evidenceController.js';
 
 const router = express.Router();
 
@@ -19,6 +19,7 @@ router.use((req, res, next) => {
 router.use(protect);
 
 router.get('/', listAllEvidence);
+router.get('/file/:id', getEvidenceFile);
 router.get('/:parentId', listEvidence);
 router.post('/:parentId', uploadEvidence);
 router.delete('/item/:id', deleteEvidence);

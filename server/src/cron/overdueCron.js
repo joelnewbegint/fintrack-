@@ -1,19 +1,17 @@
 import cron from 'node-cron';
 import Loan from '../models/Loan.js';
 import Settings from '../models/Settings.js';
-import AuditLog from '../models/AuditLog.js';
 import { emailBackup } from '../services/backupService.js';
-import { getEffectiveDueDate, isInstallmentPayable } from '../utils/installmentHelpers.js';
+import { getEffectiveDueDate, getISTDateStr, isInstallmentPayable, normalizeDateMidnightUTC } from '../utils/installmentHelpers.js';
 
 export const checkOverdueLoans = async () => {
   try {
     console.log('⏰ Running daily overdue & late penalty inspection...');
-    const now = new Date();
-    const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const todayStr = getISTDateStr(new Date());
 
     const settings = await Settings.findOne({});
-    const graceDays = settings?.graceDays || 1;
-    const defaultPenaltyPercent = settings?.defaultPenaltyPercent || 2;
+    const graceDays = settings?.graceDays ?? 1;
+    const defaultPenaltyPercent = settings?.defaultPenaltyPercent ?? 2;
 
     const activeLoans = await Loan.find({
       status: { $in: ['active', 'overdue'] },
@@ -30,22 +28,22 @@ export const checkOverdueLoans = async () => {
         if (isInstallmentPayable(inst)) {
           const dueDate = getEffectiveDueDate(inst);
           if (!dueDate) continue;
-          const graceDueDate = new Date(dueDate);
-          graceDueDate.setDate(graceDueDate.getDate() + graceDays);
+          const graceDueDate = normalizeDateMidnightUTC(dueDate);
+          graceDueDate.setUTCDate(graceDueDate.getUTCDate() + graceDays);
+          const graceDueStr = graceDueDate.toISOString().slice(0, 10);
 
-          if (graceDueDate < todayMidnight) {
+          if (graceDueStr < todayStr) {
             inst.status = 'overdue';
             isLoanOverdue = true;
 
             // Apply penalty if not already calculated
-            const penaltyRate = loan.latePenaltyRate || defaultPenaltyPercent;
+            const penaltyRate = loan.latePenaltyRate > 0 ? loan.latePenaltyRate : defaultPenaltyPercent;
             const penalty = Math.round((inst.amount * penaltyRate) / 100);
             loanPenalties += penalty;
           }
         }
       }
 
-      const originalStatus = loan.status;
       if (isLoanOverdue && loan.status !== 'overdue') {
         loan.status = 'overdue';
       } else if (!isLoanOverdue && loan.status === 'overdue') {
@@ -72,21 +70,29 @@ export const checkOverdueLoans = async () => {
 };
 
 export const initCronJobs = () => {
-  // Run everyday at 00:05 AM
-  cron.schedule('5 0 * * *', async () => {
-    await checkOverdueLoans();
-  });
+  // Run everyday at 00:05 AM IST
+  cron.schedule(
+    '5 0 * * *',
+    async () => {
+      await checkOverdueLoans();
+    },
+    { timezone: 'Asia/Kolkata' }
+  );
 
   // Run everyday at 23:55 (11:55 PM IST) - Daily automated database email backup
-  cron.schedule('55 23 * * *', async () => {
-    try {
-      console.log('⏰ [Cron] Running automated nightly email backup to configured recipient...');
-      const result = await emailBackup();
-      console.log('✅ [Cron] Nightly email backup completed successfully:', result);
-    } catch (err) {
-      console.error('❌ [Cron] Error running automated nightly email backup:', err.message);
-    }
-  });
+  cron.schedule(
+    '55 23 * * *',
+    async () => {
+      try {
+        console.log('⏰ [Cron] Running automated nightly email backup to configured recipient...');
+        const result = await emailBackup();
+        console.log('✅ [Cron] Nightly email backup completed successfully:', result);
+      } catch (err) {
+        console.error('❌ [Cron] Error running automated nightly email backup:', err.message);
+      }
+    },
+    { timezone: 'Asia/Kolkata' }
+  );
 
   // Also run 10 seconds after server startup
   setTimeout(() => {

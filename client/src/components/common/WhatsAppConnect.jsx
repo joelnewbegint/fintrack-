@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { io } from 'socket.io-client';
-import api from '../../services/api';
+import api, { getApiBaseUrl } from '../../services/api';
 import { useLanguage } from '../../context/LanguageContext';
 import {
   Smartphone,
@@ -40,8 +40,8 @@ export const WhatsAppConnect = () => {
 
   // Initialize Socket.io connection for real-time code and status updates
   useEffect(() => {
-    // Connect to server socket
-    const socket = io(import.meta.env.VITE_API_BASE_URL || window.location.origin, {
+    // Connect to server socket using configured API base URL
+    const socket = io(getApiBaseUrl(), {
       transports: ['websocket', 'polling'],
     });
 

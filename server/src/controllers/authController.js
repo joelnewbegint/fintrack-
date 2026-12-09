@@ -3,13 +3,10 @@ import bcrypt from 'bcryptjs';
 import User from '../models/User.js';
 import Customer from '../models/Customer.js';
 import AuditLog from '../models/AuditLog.js';
+import { getJwtSecret } from '../utils/jwt.js';
 
 const signToken = (id, expiresIn = '7d') => {
-  return jwt.sign(
-    { id },
-    process.env.JWT_SECRET || 'fintrack_super_secure_jwt_secret_key_2026_tamilnadu_finance',
-    { expiresIn }
-  );
+  return jwt.sign({ id }, getJwtSecret(), { expiresIn });
 };
 
 export const login = async (req, res, next) => {
@@ -571,32 +568,36 @@ export const refreshToken = async (req, res, next) => {
     }
 
     let user;
-    if (token.startsWith('fintrack_auth_owner_')) {
-      user = await User.findOne({ email: 'owner@fintrack.com' });
-    } else if (token.startsWith('fintrack_auth_agent_') || token.startsWith('fintrack_auth_loanagent_')) {
-      user = await User.findOne({ $or: [{ email: 'loanagent@fintrack.com' }, { email: 'agent@fintrack.com' }, { username: 'loanagent' }] });
-    } else if (token.startsWith('fintrack_auth_emiagent_')) {
-      user = await User.findOne({ $or: [{ email: 'emiagent@fintrack.com' }, { username: 'emiagent' }] });
-    } else {
-      try {
-        const decoded = jwt.verify(
-          token,
-          process.env.JWT_SECRET || 'fintrack_super_secure_jwt_secret_key_2026_tamilnadu_finance',
-          { ignoreExpiration: true }
-        );
-        user = await User.findById(decoded.id).select('-passwordHash');
-      } catch (err) {
+    try {
+      const decoded = jwt.verify(token, getJwtSecret(), {
+        ignoreExpiration: true,
+      });
+      // Reject tokens that expired more than 30 days ago
+      if (decoded?.exp && Date.now() / 1000 - decoded.exp > 30 * 24 * 60 * 60) {
         return res.status(401).json({
           success: false,
-          message: 'Invalid token format.',
+          message: 'Refresh window expired. Please log in again.',
         });
       }
+      user = await User.findById(decoded.id).select('-passwordHash');
+    } catch (err) {
+      return res.status(401).json({
+        success: false,
+        message: 'Invalid token format.',
+      });
     }
 
     if (!user || user.status !== 'active') {
       return res.status(401).json({
         success: false,
         message: 'User is inactive or no longer exists.',
+      });
+    }
+
+    if (user.lockUntil && user.lockUntil > Date.now()) {
+      return res.status(403).json({
+        success: false,
+        message: 'Account is temporarily locked.',
       });
     }
 

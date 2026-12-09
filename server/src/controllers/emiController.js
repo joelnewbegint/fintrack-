@@ -7,6 +7,7 @@ import EMIDailyClosing from '../models/EMIDailyClosing.js';
 import EMIAuditLog from '../models/EMIAuditLog.js';
 import EMIProduct from '../models/EMIProduct.js';
 import User from '../models/User.js';
+import { getISTDateStr } from '../utils/installmentHelpers.js';
 
 // Helper: Calculate Reducing Balance EMI
 export const calculateReducingEMI = (principal, annualRatePercent, months) => {
@@ -860,6 +861,27 @@ export const recordEMIPayment = async (req, res, next) => {
     }
 
     const payNum = Number(amount);
+    if (!Number.isFinite(payNum) || payNum <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Valid positive collection amount is required.',
+      });
+    }
+
+    if (['completed', 'foreclosed'].includes(loan.status) || Number(loan.remainingBalance || 0) <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'This EMI loan is already completed or foreclosed.',
+      });
+    }
+
+    if (payNum > Number(loan.remainingBalance || 0)) {
+      return res.status(400).json({
+        success: false,
+        message: `Payment amount (₹${payNum}) exceeds remaining balance (₹${loan.remainingBalance}).`,
+      });
+    }
+
     let remainingToDistribute = payNum;
     const paidInstallmentNos = [];
     const receiptNo = `RCP-EMI-${new Date().getFullYear().toString().slice(-2)}-${Math.floor(10000 + Math.random() * 90000)}`;
@@ -923,10 +945,9 @@ export const recordEMIPayment = async (req, res, next) => {
     if (loan.remainingBalance <= 0) {
       loan.status = 'completed';
     } else {
-      const todayStart = new Date();
-      todayStart.setHours(0, 0, 0, 0);
+      const todayIST = getISTDateStr(new Date());
       const stillOverdue = loan.schedule.some(
-        (s) => s.status !== 'paid' && new Date(s.dueDate) < todayStart
+        (s) => s.status !== 'paid' && getISTDateStr(s.dueDate) < todayIST
       );
       loan.status = stillOverdue ? 'overdue' : 'active';
     }
@@ -993,28 +1014,101 @@ export const reverseEMIPayment = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Associated EMI Loan not found' });
     }
 
-    // Revert amounts on loan
-    loan.totalCollected = Math.max(0, (loan.totalCollected || 0) - payment.amount);
-    loan.remainingBalance = Math.min(loan.totalPayable || Infinity, (loan.remainingBalance || 0) + payment.amount);
+    const isForeclosureReceipt =
+      (Array.isArray(payment.installmentNos) && payment.installmentNos.includes(0)) ||
+      loan.status === 'foreclosed';
 
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
+    if (isForeclosureReceipt) {
+      loan.foreclosure = {
+        isForeclosed: false,
+        quoteAmount: 0,
+        discountGiven: 0,
+        foreclosureDate: null,
+        notes: '',
+        settledBy: null,
+      };
+    }
 
-    // Rollback installments that were marked paid or partial by this collection
-    const targetNos = payment.installmentNos || [];
+    const todayIST = getISTDateStr(new Date());
+
+    // Reset schedule and replay all remaining valid payments so earlier partial payments are preserved
     loan.schedule.forEach((inst) => {
-      if (targetNos.includes(inst.installmentNo) && (inst.status === 'paid' || inst.status === 'partial')) {
-        inst.status = new Date(inst.dueDate) < todayStart ? 'overdue' : 'pending';
-        inst.paidAmount = 0;
-        inst.paidDate = null;
-        inst.paymentMode = '';
-        inst.receiptNo = '';
-      }
+      inst.paidAmount = 0;
+      inst.paidDate = null;
+      inst.paymentMode = '';
+      inst.receiptNo = '';
+      inst.status = getISTDateStr(inst.dueDate) < todayIST ? 'overdue' : 'pending';
     });
 
-    if (loan.remainingBalance > 0) {
+    const validPayments = await EMIPayment.find({
+      emiLoanId: loan._id,
+      _id: { $ne: payment._id },
+      status: { $ne: 'reversed' },
+    }).sort({ paymentDate: 1, createdAt: 1 });
+
+    for (const vp of validPayments) {
+      let toAllocate = Number(vp.amount) || 0;
+      const vpNos = Array.isArray(vp.installmentNos) ? vp.installmentNos : [];
+
+      if (vpNos.includes(0)) {
+        loan.schedule.forEach((inst) => {
+          if (inst.status !== 'paid') {
+            inst.status = 'paid';
+            inst.paidAmount = inst.amount;
+            inst.paidDate = vp.paymentDate;
+            inst.paymentMode = vp.mode || '';
+            inst.receiptNo = vp.receiptNo || '';
+          }
+        });
+        continue;
+      }
+
+      // First allocate to installments explicitly listed on the receipt
+      for (const no of vpNos) {
+        if (toAllocate <= 0) break;
+        const targetInst = loan.schedule.find((s) => s.installmentNo === Number(no));
+        if (targetInst && targetInst.status !== 'paid') {
+          const instDue = Math.max(0, (targetInst.amount || 0) - (targetInst.paidAmount || 0));
+          const applied = Math.min(toAllocate, instDue);
+          if (applied > 0) {
+            targetInst.paidAmount = (targetInst.paidAmount || 0) + applied;
+            targetInst.status = targetInst.paidAmount >= targetInst.amount ? 'paid' : 'partial';
+            targetInst.paidDate = vp.paymentDate;
+            targetInst.paymentMode = vp.mode || '';
+            targetInst.receiptNo = vp.receiptNo || '';
+            toAllocate -= applied;
+          }
+        }
+      }
+
+      // Spill any remaining amount in schedule order
+      for (const inst of loan.schedule) {
+        if (toAllocate <= 0) break;
+        if (inst.status !== 'paid') {
+          const instDue = Math.max(0, (inst.amount || 0) - (inst.paidAmount || 0));
+          const applied = Math.min(toAllocate, instDue);
+          if (applied > 0) {
+            inst.paidAmount = (inst.paidAmount || 0) + applied;
+            inst.status = inst.paidAmount >= inst.amount ? 'paid' : 'partial';
+            inst.paidDate = vp.paymentDate;
+            inst.paymentMode = vp.mode || '';
+            inst.receiptNo = vp.receiptNo || '';
+            toAllocate -= applied;
+          }
+        }
+      }
+    }
+
+    const totalCollectedValid = validPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const totalDiscountValid = validPayments.reduce((sum, p) => sum + (Number(p.discountPortion) || 0), 0);
+    loan.totalCollected = totalCollectedValid;
+    loan.remainingBalance = Math.max(0, (Number(loan.totalPayable) || 0) - totalCollectedValid - totalDiscountValid);
+
+    if (loan.remainingBalance <= 0) {
+      loan.status = loan.foreclosure?.isForeclosed ? 'foreclosed' : 'completed';
+    } else {
       const hasOverdue = loan.schedule.some(
-        (s) => s.status !== 'paid' && new Date(s.dueDate) < todayStart
+        (s) => s.status !== 'paid' && getISTDateStr(s.dueDate) < todayIST
       );
       loan.status = hasOverdue ? 'overdue' : 'active';
     }
@@ -1057,10 +1151,17 @@ export const getForeclosureQuote = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'EMI Loan not found' });
     }
 
-    // Unpaid installments
-    const unpaidInstallments = loan.schedule.filter(s => s.status !== 'paid');
-    const remainingPrincipal = unpaidInstallments.reduce((sum, i) => sum + (i.principalPart || 0), 0);
-    const unearnedInterest = unpaidInstallments.reduce((sum, i) => sum + (i.interestPart || 0), 0);
+    // Unpaid installments (pro-rate partially paid rows by remaining unpaid ratio)
+    const unpaidInstallments = loan.schedule.filter((s) => s.status !== 'paid');
+    let remainingPrincipal = 0;
+    let unearnedInterest = 0;
+    for (const inst of unpaidInstallments) {
+      const instAmt = Number(inst.amount) || 0;
+      const paidAmt = Math.min(instAmt, Math.max(0, Number(inst.paidAmount) || 0));
+      const unpaidRatio = instAmt > 0 ? Math.max(0, (instAmt - paidAmt) / instAmt) : 0;
+      remainingPrincipal += Math.round((inst.principalPart || 0) * unpaidRatio);
+      unearnedInterest += Math.round((inst.interestPart || 0) * unpaidRatio);
+    }
 
     // Standard foreclosure rebate: 80% discount on unearned future interest
     const interestDiscount = Math.round(unearnedInterest * 0.8);
@@ -1094,15 +1195,46 @@ export const forecloseEMILoan = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'EMI Loan not found' });
     }
 
+    if (['foreclosed', 'completed'].includes(loan.status) || Number(loan.remainingBalance || 0) <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'EMI Loan is already completed or foreclosed.',
+      });
+    }
+
     const payNum = Number(settlementAmount);
-    const discNum = Number(discountGiven) || 0;
+    if (
+      settlementAmount === undefined ||
+      settlementAmount === null ||
+      settlementAmount === '' ||
+      !Number.isFinite(payNum) ||
+      payNum <= 0
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Valid positive settlementAmount is required.',
+      });
+    }
+
+    const discNum = Number(discountGiven ?? 0);
+    if (!Number.isFinite(discNum) || discNum < 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'discountGiven must be a non-negative number.',
+      });
+    }
+
+    const receiptNo = `RCP-EMI-SETTLE-${Math.floor(1000 + Math.random() * 9000)}`;
+    const now = new Date();
 
     // Close all pending installments
     loan.schedule.forEach((inst) => {
       if (inst.status !== 'paid') {
         inst.status = 'paid';
         inst.paidAmount = inst.amount;
-        inst.paidDate = new Date();
+        inst.paidDate = now;
+        inst.paymentMode = paymentMode;
+        inst.receiptNo = receiptNo;
       }
     });
 
@@ -1113,7 +1245,7 @@ export const forecloseEMILoan = async (req, res, next) => {
       isForeclosed: true,
       quoteAmount: payNum,
       discountGiven: discNum,
-      foreclosureDate: new Date(),
+      foreclosureDate: now,
       notes,
       settledBy: req.user._id,
     };
@@ -1121,7 +1253,6 @@ export const forecloseEMILoan = async (req, res, next) => {
     await loan.save();
 
     // Create settlement payment receipt
-    const receiptNo = `RCP-EMI-SETTLE-${Math.floor(1000 + Math.random() * 9000)}`;
     await EMIPayment.create({
       receiptNo,
       emiLoanId: loan._id,
@@ -1130,7 +1261,7 @@ export const forecloseEMILoan = async (req, res, next) => {
       installmentNos: [0],
       amount: payNum,
       discountPortion: discNum,
-      paymentDate: new Date(),
+      paymentDate: now,
       mode: paymentMode,
       collectedBy: req.user._id,
       collectedByName: req.user.name,

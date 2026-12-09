@@ -47,7 +47,9 @@ import backupRoutes from './routes/backup.js';
 import emiRoutes from './routes/emiRoutes.js';
 import evidenceRoutes from './routes/evidenceRoutes.js';
 import { FEATURES } from './config/featureFlags.js';
-import { EVIDENCE_STORAGE_DIR } from './controllers/evidenceController.js';
+import { getEvidenceFile } from './controllers/evidenceController.js';
+import { protect } from './middleware/auth.js';
+import { getJwtSecret } from './utils/jwt.js';
 
 // WhatsApp Service import
 import { initWhatsApp, getWhatsAppStatus } from './services/whatsapp.service.js';
@@ -58,11 +60,33 @@ const app = express();
 const httpServer = http.createServer(app);
 const PORT = process.env.PORT || 5000;
 
+// Cross-Origin Resource Sharing (allow vk-banker.web.app and localhost)
+const allowedOrigins = [
+  'https://vk-banker.web.app',
+  'https://vk-bankers.web.app',
+  'https://vkbanker.web.app',
+  'https://campas-care.web.app',
+  process.env.CLIENT_URL,
+].filter(Boolean);
+
+const isAllowedOrigin = (origin) => {
+  if (!origin) return true;
+  return (
+    allowedOrigins.includes(origin) ||
+    /^https?:\/\/localhost(:\d+)?$/.test(origin) ||
+    /^https?:\/\/127\.0\.0\.1(:\d+)?$/.test(origin)
+  );
+};
+
 // Setup Socket.IO
 const io = new SocketIOServer(httpServer, {
   cors: {
-    origin: '*',
+    origin: (origin, callback) => {
+      if (isAllowedOrigin(origin)) return callback(null, true);
+      return callback(new Error('Not allowed by CORS'));
+    },
     methods: ['GET', 'POST'],
+    credentials: true,
   },
 });
 
@@ -82,27 +106,13 @@ app.use(
   })
 );
 
-// Cross-Origin Resource Sharing (allow vk-banker.web.app and localhost)
-const allowedOrigins = [
-  'https://vk-banker.web.app',
-  'https://vk-bankers.web.app',
-  'https://vkbanker.web.app',
-  'https://campas-care.web.app',
-  process.env.CLIENT_URL,
-].filter(Boolean);
-
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin) return callback(null, true);
-      if (
-        allowedOrigins.includes(origin) ||
-        /^https?:\/\/localhost(:\d+)?$/.test(origin) ||
-        /^https?:\/\/127\.0\.0\.1(:\d+)?$/.test(origin)
-      ) {
+      if (isAllowedOrigin(origin)) {
         return callback(null, true);
       }
-      return callback(null, true); // Fallback allow to avoid unexpected device blocks
+      return callback(new Error('Not allowed by CORS'));
     },
     credentials: true,
   })
@@ -359,11 +369,10 @@ app.use('/api/expenses', expenseRoutes);
 app.use('/api/backup', backupRoutes);
 app.use('/api/emi', emiRoutes);
 app.use('/api/evidence', evidenceRoutes);
-app.use('/evidence', (req, res, next) => {
+app.get('/evidence/:filename', (req, res, next) => {
   if (!FEATURES.EVIDENCE) return res.status(404).end();
-  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   next();
-}, express.static(EVIDENCE_STORAGE_DIR));
+}, protect, getEvidenceFile);
 
 // Fallback for unknown routes
 app.use('*', (req, res) => {
@@ -379,6 +388,7 @@ app.use(errorHandler);
 // Start Server, Database, and WhatsApp Service
 const startServer = async () => {
   try {
+    getJwtSecret();
     await connectDB();
 
     // Ensure default settings exist if clean database & migrate legacy Coimbatore address

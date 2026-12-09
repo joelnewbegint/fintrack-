@@ -228,17 +228,19 @@
 }
 
 /* Ocean Form Input (white glass, 14px radius, primary focus ring) */
-.input-glass,
-.input-ocean {
-  height: 46px;
-  background: rgba(255, 255, 255, 0.90);
-  border: 1.5px solid #D5E9FA;
-  border-radius: 14px;
-  color: #183653;
-  padding: 0 16px;
-  font-size: 0.875rem;
-  font-weight: 500;
-  transition: all 0.2s ease;
+@layer components {
+  .input-glass,
+  .input-ocean {
+    height: 46px;
+    background: rgba(255, 255, 255, 0.90);
+    border: 1.5px solid #D5E9FA;
+    border-radius: 14px;
+    color: #183653;
+    padding: 0 16px;
+    font-size: 0.875rem;
+    font-weight: 500;
+    transition: all 0.2s ease;
+  }
 }
 .input-glass:focus,
 .input-ocean:focus {

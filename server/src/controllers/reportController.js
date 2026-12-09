@@ -2,26 +2,29 @@ import Payment from '../models/Payment.js';
 import Loan from '../models/Loan.js';
 import Customer from '../models/Customer.js';
 import Settings from '../models/Settings.js';
+import { getEffectiveDueDate, getISTDateStr } from '../utils/installmentHelpers.js';
 
 export const getDailyClosingReport = async (req, res, next) => {
   try {
     const { date } = req.query;
-    let targetDate;
-    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      const [y, m, d] = date.split('-').map(Number);
-      targetDate = new Date(y, m - 1, d);
+    let reportDateStr;
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())) {
+      reportDateStr = date.trim();
     } else {
-      targetDate = date ? new Date(date) : new Date();
+      reportDateStr = getISTDateStr(date ? new Date(date) : new Date()) || getISTDateStr(new Date());
     }
 
-    const startOfDay = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate());
-    const endOfDay = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate(), 23, 59, 59, 999);
+    const startOfDay = new Date(`${reportDateStr}T00:00:00.000+05:30`);
+    const endOfDay = new Date(`${reportDateStr}T23:59:59.999+05:30`);
+
+    const isLoanAgent =
+      req.user?.isLoanAgent || req.user?.role === 'loan_agent' || req.user?.role === 'agent';
 
     // 1. Payments collected on this date with role isolation
     const paymentQuery = {
       date: { $gte: startOfDay, $lte: endOfDay },
     };
-    if (req.user?.role === 'loan_agent' && req.user.assignedAreas?.length > 0) {
+    if (isLoanAgent && req.user.assignedAreas?.length > 0) {
       paymentQuery.collectedBy = req.user._id;
     }
 
@@ -43,7 +46,7 @@ export const getDailyClosingReport = async (req, res, next) => {
     const loanQuery = {
       status: { $in: ['active', 'overdue'] },
     };
-    if (req.user?.role === 'loan_agent' && req.user.assignedAreas?.length > 0) {
+    if (isLoanAgent && req.user.assignedAreas?.length > 0) {
       loanQuery.customerArea = { $in: req.user.assignedAreas };
     }
     const loans = await Loan.find(loanQuery).populate('customerId', 'name phone area');
@@ -53,8 +56,8 @@ export const getDailyClosingReport = async (req, res, next) => {
 
     loans.forEach((loan) => {
       (loan.schedule || []).forEach((inst) => {
-        const d = new Date(inst.dueDate);
-        if (d >= startOfDay && d <= endOfDay) {
+        const effDue = getEffectiveDueDate(inst);
+        if (effDue && getISTDateStr(effDue) === reportDateStr) {
           const amt = Number(inst.amount) || 0;
           totalExpected += amt;
           expectedList.push({
@@ -134,7 +137,7 @@ export const getDailyClosingReport = async (req, res, next) => {
 
     res.status(200).json({
       success: true,
-      reportDate: targetDate.toISOString().split('T')[0],
+      reportDate: reportDateStr,
       summary: {
         totalExpected,
         totalCollected,
@@ -179,7 +182,7 @@ export const getFullBackup = async (req, res, next) => {
     res.setHeader('Content-Type', 'application/json');
     res.setHeader(
       'Content-Disposition',
-      `attachment; filename=fintrack-backup-${new Date().toISOString().split('T')[0]}.json`
+      `attachment; filename=fintrack-backup-${getISTDateStr(new Date())}.json`
     );
 
     res.status(200).json(backupData);

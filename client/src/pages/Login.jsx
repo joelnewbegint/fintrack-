@@ -72,29 +72,29 @@ export const Login = () => {
       }}
     >
       {/* Top right language toggle */}
-      <div className="absolute top-4 right-4 flex items-center space-x-2 z-20">
+      <div className="absolute top-5 right-5 flex items-center z-20">
         <button
           onClick={toggleLanguage}
           type="button"
-          className="flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full bg-white/75 backdrop-blur-[20px] border border-[#D5E9FA] text-xs font-bold text-[#183653] hover:border-[#0878D1] hover:bg-white transition active:scale-95 shadow-sm"
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/85 backdrop-blur-[20px] border border-[#D5E9FA] text-xs font-bold text-[#183653] hover:border-[#0878D1] hover:bg-white transition active:scale-95 shadow-sm cursor-pointer"
         >
-          <Globe className="w-3.5 h-3.5 text-[#0878D1]" />
+          <Globe className="w-3.5 h-3.5 text-[#0878D1] shrink-0" />
           <span>{lang === 'ta' ? 'English' : 'தமிழ்'}</span>
         </button>
       </div>
 
       {/* Main Ocean Blue Glass Card */}
-      <div className="max-w-md w-full rounded-[24px] p-6 sm:p-8 relative z-10 bg-white/75 backdrop-blur-[20px] border border-[#D5E9FA] shadow-lg space-y-5 text-[#183653]">
+      <div className="max-w-[420px] w-full rounded-[24px] p-6 sm:p-8 relative z-10 bg-white/85 backdrop-blur-[20px] border border-[#D5E9FA] shadow-[0_20px_50px_rgba(8,120,209,0.10)] space-y-6 text-[#183653]">
         {/* Brand Header */}
-        <div className="text-center space-y-2">
-          <div className="inline-flex p-3.5 rounded-2xl bg-gradient-to-br from-[#0878D1] to-[#064B8E] shadow-md shadow-[#0878D1]/20 border border-white text-white">
+        <div className="text-center space-y-2.5">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-[#0878D1] to-[#064B8E] shadow-md shadow-[#0878D1]/20 border border-white text-white flex items-center justify-center">
             <Wallet className="w-7 h-7" />
           </div>
           <div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-[#183653]">
+            <h1 className="text-[22px] sm:text-[26px] leading-tight font-black tracking-tight text-[#183653]">
               VK BANKER'S & FINANCE
             </h1>
-            <p className="text-xs text-[#0878D1] font-bold tracking-wide mt-0.5">
+            <p className="text-[13px] text-[#0878D1] font-bold tracking-wide mt-1">
               வி.கே. பேங்கர்ஸ் & பைனான்ஸ்
             </p>
           </div>
@@ -107,7 +107,7 @@ export const Login = () => {
 
         {/* Cold-Start Waking Banner */}
         {isWakingUp && (
-          <div className="p-3 rounded-2xl bg-[#EAF5FF] border border-[#D5E9FA] text-[#183653] text-xs font-semibold leading-relaxed flex items-center space-x-2.5 animate-pulse">
+          <div className="p-3 rounded-2xl bg-[#EAF5FF] border border-[#D5E9FA] text-[#183653] text-xs font-semibold leading-relaxed flex items-center gap-2.5 animate-pulse">
             <Server className="w-4 h-4 text-[#0878D1] shrink-0" />
             <span>
               {lang === 'ta'
@@ -120,7 +120,7 @@ export const Login = () => {
         {/* Error Notification */}
         {error && (
           <div className="p-3.5 rounded-2xl bg-[#FFD6D2] border border-[#9B2C2C]/20 text-[#9B2C2C] text-xs font-bold leading-relaxed">
-            <div className="font-black flex items-center space-x-1.5 mb-0.5">
+            <div className="font-black flex items-center gap-1.5 mb-0.5">
               <span>⚠️</span>
               <span>Authentication Error:</span>
             </div>
@@ -133,8 +133,8 @@ export const Login = () => {
             <label className="block text-xs font-bold text-[#183653] mb-1.5">
               Username or Email / பயனர்பெயர்
             </label>
-            <div className="relative">
-              <User className="w-4 h-4 absolute left-3.5 top-3.5 text-[#0878D1]" />
+            <div className="relative flex items-center">
+              <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#0878D1] pointer-events-none" />
               <input
                 type="text"
                 required
@@ -142,7 +142,7 @@ export const Login = () => {
                 placeholder={lang === 'ta' ? 'பயனர்பெயர் அல்லது மின்னஞ்சல்' : 'Username or Email'}
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                className="input-ocean w-full pl-10 pr-4"
+                className="input-ocean w-full pl-11 pr-4"
               />
             </div>
           </div>
@@ -151,8 +151,8 @@ export const Login = () => {
             <label className="block text-xs font-bold text-[#183653] mb-1.5">
               Password / கடவுச்சொல்
             </label>
-            <div className="relative">
-              <Lock className="w-4 h-4 absolute left-3.5 top-3.5 text-[#0878D1]" />
+            <div className="relative flex items-center">
+              <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#0878D1] pointer-events-none" />
               <input
                 type={showPassword ? 'text' : 'password'}
                 required
@@ -160,12 +160,13 @@ export const Login = () => {
                 placeholder="••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="input-ocean w-full pl-10 pr-11"
+                className="input-ocean w-full pl-11 pr-11"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3.5 top-3.5 text-[#647C95] hover:text-[#183653] transition"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#647C95] hover:text-[#183653] transition cursor-pointer"
                 tabIndex={-1}
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -174,8 +175,8 @@ export const Login = () => {
           </div>
 
           {/* Keep me signed in option */}
-          <div className="flex items-center justify-between pt-1 pb-1">
-            <label className="flex items-center space-x-2.5 cursor-pointer select-none group">
+          <div className="flex items-center justify-between gap-3 pt-1 pb-1">
+            <label className="flex items-center gap-2.5 cursor-pointer select-none group min-w-0">
               <input
                 type="checkbox"
                 checked={rememberMe}
@@ -183,25 +184,25 @@ export const Login = () => {
                 className="sr-only"
               />
               <div
-                className={`w-5 h-5 rounded-lg border flex items-center justify-center transition shadow-xs ${
+                className={`w-5 h-5 shrink-0 rounded-md border-[1.5px] flex items-center justify-center transition shadow-xs ${
                   rememberMe
                     ? 'bg-[#0878D1] border-[#064B8E] text-white'
-                    : 'bg-white/90 border-[#D5E9FA] group-hover:border-[#0878D1] text-transparent'
+                    : 'bg-white border-[#BFE3FA] group-hover:border-[#0878D1] text-transparent'
                 }`}
               >
                 <Check className="w-3.5 h-3.5 stroke-[3]" />
               </div>
-              <div className="flex flex-col">
+              <div className="flex flex-col leading-tight">
                 <span className="text-xs font-bold text-[#183653] transition">
                   {lang === 'ta' ? 'உள்நுழைந்தே இருக்கவும்' : 'Keep me signed in'}
                 </span>
-                <span className="text-[10px] text-[#647C95] font-medium">
+                <span className="text-[10px] text-[#647C95] font-medium mt-0.5">
                   {lang === 'ta' ? 'அடுத்த முறை தானாக திறக்கும்' : 'Stay signed in on this device'}
                 </span>
               </div>
             </label>
 
-            <span className="bg-[#EAF5FF] text-[#0878D1] border border-[#D5E9FA] px-2.5 py-0.5 rounded-full text-[10px] font-bold">
+            <span className="shrink-0 bg-[#EAF5FF] text-[#0878D1] border border-[#D5E9FA] px-2.5 py-1 rounded-full text-[10px] font-bold">
               Secure
             </span>
           </div>
@@ -210,14 +211,14 @@ export const Login = () => {
           <button
             type="submit"
             disabled={loading}
-            className="w-full h-12 text-sm font-black rounded-full bg-gradient-to-r from-[#0878D1] to-[#064B8E] hover:opacity-95 text-white shadow-md shadow-[#0878D1]/20 flex items-center justify-center space-x-2 active:scale-[0.98] transition cursor-pointer"
+            className="w-full h-12 text-sm font-black rounded-full bg-gradient-to-r from-[#0878D1] to-[#064B8E] hover:opacity-95 text-white shadow-md shadow-[#0878D1]/20 inline-flex items-center justify-center gap-2 active:scale-[0.98] transition cursor-pointer disabled:opacity-60"
           >
             {loading ? (
               <span>Signing in...</span>
             ) : (
               <>
                 <span>Sign In / உள்நுழைக</span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-4 h-4 shrink-0" />
               </>
             )}
           </button>

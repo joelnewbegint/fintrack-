@@ -11,6 +11,39 @@ import {
   isInstallmentPayable,
 } from '../utils/installmentHelpers.js';
 
+const replayPaymentsOntoSchedule = (loan, payments = []) => {
+  const todayStr = getISTDateStr(new Date());
+  loan.schedule.forEach((inst) => {
+    if (isInstallmentExempt(inst)) return;
+    inst.paidAmount = 0;
+    const effStr = getISTDateStr(getEffectiveDueDate(inst));
+    inst.status = effStr && effStr < todayStr ? 'overdue' : 'pending';
+    inst.paidDate = null;
+  });
+
+  for (const p of payments) {
+    let remaining = Number(p.amount) || 0;
+    for (let i = 0; i < loan.schedule.length; i++) {
+      if (remaining <= 0) break;
+      const inst = loan.schedule[i];
+      if (!isInstallmentPayable(inst)) continue;
+      const required = Math.max(0, (Number(inst.amount) || 0) - (Number(inst.paidAmount) || 0));
+      if (required <= 0) continue;
+      if (remaining >= required) {
+        inst.paidAmount = inst.amount;
+        inst.status = 'paid';
+        inst.paidDate = p.date || loan.startDate;
+        remaining -= required;
+      } else {
+        inst.paidAmount = (Number(inst.paidAmount) || 0) + remaining;
+        inst.status = 'partial';
+        inst.paidDate = p.date || loan.startDate;
+        remaining = 0;
+      }
+    }
+  }
+};
+
 export const recordPayment = async (req, res, next) => {
   try {
     if (req.user?.role === 'client') {
@@ -38,10 +71,17 @@ export const recordPayment = async (req, res, next) => {
       });
     }
 
-    if (loan.remainingBalance <= 0) {
+    if (['completed', 'closed'].includes(String(loan.status || '').toLowerCase()) || loan.remainingBalance <= 0) {
       return res.status(400).json({
         success: false,
         message: 'Loan is already fully repaid',
+      });
+    }
+
+    if (payAmount > Number(loan.remainingBalance || 0)) {
+      return res.status(400).json({
+        success: false,
+        message: `Payment amount (₹${payAmount}) cannot exceed remaining balance (₹${loan.remainingBalance})`,
       });
     }
 
@@ -226,43 +266,18 @@ export const deletePayment = async (req, res, next) => {
       loanRemaining: loan.remainingBalance,
     };
 
-    // Revert amounts on loan
-    loan.totalCollected = Math.max(0, (loan.totalCollected || 0) - payment.amount);
-    loan.remainingBalance = Math.min(loan.totalPayable, loan.totalPayable - loan.totalCollected);
+    const loanIdCandidates = [loan._id, loan.clientId, loan.loanNo].filter(Boolean);
 
     // Reconstruct schedule allocations based on remaining payments
     const remainingPayments = await Payment.find({
-      loanId: loan._id,
+      loanId: { $in: loanIdCandidates },
       _id: { $ne: payment._id },
-    }).sort({ date: 1 });
+    }).sort({ date: 1, createdAt: 1 });
 
-    // Reset schedule (preserve Holiday / Leave / Missed exemptions)
-    const todayStrDel = getISTDateStr(new Date());
-    loan.schedule.forEach((inst) => {
-      if (isInstallmentExempt(inst)) return;
-      inst.paidAmount = 0;
-      const effStr = getISTDateStr(getEffectiveDueDate(inst));
-      inst.status = effStr && effStr < todayStrDel ? 'overdue' : 'pending';
-      inst.paidDate = null;
-    });
+    loan.totalCollected = remainingPayments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    loan.remainingBalance = Math.max(0, loan.totalPayable - loan.totalCollected);
 
-    // Replay remaining payments
-    let runningPool = remainingPayments.reduce((acc, p) => acc + p.amount, 0);
-    for (let i = 0; i < loan.schedule.length; i++) {
-      if (runningPool <= 0) break;
-      const inst = loan.schedule[i];
-      if (isInstallmentExempt(inst)) continue;
-      if (runningPool >= inst.amount) {
-        inst.paidAmount = inst.amount;
-        inst.status = 'paid';
-        inst.paidDate = loan.startDate;
-        runningPool -= inst.amount;
-      } else {
-        inst.paidAmount = runningPool;
-        inst.status = 'partial';
-        runningPool = 0;
-      }
-    }
+    replayPaymentsOntoSchedule(loan, remainingPayments);
 
     loan.status = computeLoanStatusFromSchedule(loan);
 
@@ -319,8 +334,12 @@ export const updatePayment = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Associated loan not found' });
     }
 
-    if (amount !== undefined && Number(amount) > 0) {
-      payment.amount = Number(amount);
+    if (amount !== undefined) {
+      const amtNum = Number(amount);
+      if (!Number.isFinite(amtNum) || amtNum <= 0) {
+        return res.status(400).json({ success: false, message: 'Payment amount must be greater than 0' });
+      }
+      payment.amount = amtNum;
     }
     if (mode && ['cash', 'upi'].includes(mode)) {
       payment.mode = mode;
@@ -333,38 +352,14 @@ export const updatePayment = async (req, res, next) => {
     }
     await payment.save();
 
+    const loanIdCandidates = [loan._id, loan.clientId, loan.loanNo].filter(Boolean);
+
     // Reconstruct loan allocations based on all payments
-    const allPayments = await Payment.find({ loanId: loan._id }).sort({ date: 1, createdAt: 1 });
+    const allPayments = await Payment.find({ loanId: { $in: loanIdCandidates } }).sort({ date: 1, createdAt: 1 });
     loan.totalCollected = allPayments.reduce((acc, p) => acc + (p.amount || 0), 0);
     loan.remainingBalance = Math.max(0, loan.totalPayable - loan.totalCollected);
 
-    // Reset schedule (preserve Holiday / Leave / Missed exemptions)
-    const todayStrUpd = getISTDateStr(new Date());
-    loan.schedule.forEach((inst) => {
-      if (isInstallmentExempt(inst)) return;
-      inst.paidAmount = 0;
-      const effStr = getISTDateStr(getEffectiveDueDate(inst));
-      inst.status = effStr && effStr < todayStrUpd ? 'overdue' : 'pending';
-      inst.paidDate = null;
-    });
-
-    // Replay all payments onto schedule
-    let runningPool = loan.totalCollected;
-    for (let i = 0; i < loan.schedule.length; i++) {
-      if (runningPool <= 0) break;
-      const inst = loan.schedule[i];
-      if (isInstallmentExempt(inst)) continue;
-      if (runningPool >= inst.amount) {
-        inst.paidAmount = inst.amount;
-        inst.status = 'paid';
-        inst.paidDate = payment.date || loan.startDate;
-        runningPool -= inst.amount;
-      } else {
-        inst.paidAmount = runningPool;
-        inst.status = 'partial';
-        runningPool = 0;
-      }
-    }
+    replayPaymentsOntoSchedule(loan, allPayments);
 
     loan.status = computeLoanStatusFromSchedule(loan);
 

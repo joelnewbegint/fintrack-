@@ -5,41 +5,52 @@ import Payment from '../models/Payment.js';
 import User from '../models/User.js';
 import AuditLog from '../models/AuditLog.js';
 
+const escapeRegex = (str = '') => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 export const getCustomers = async (req, res, next) => {
   try {
     const { search, area, status } = req.query;
-    let query = {};
+    const conditions = [];
+
+    const isClient = req.user?.role === 'client';
+    const isLoanAgent =
+      req.user?.isLoanAgent || req.user?.role === 'loan_agent' || req.user?.role === 'agent';
 
     // Strict Role-Based User Isolation
-    if (req.user?.role === 'client') {
+    if (isClient) {
       if (req.user.customerId) {
-        query._id = req.user.customerId;
+        conditions.push({ _id: req.user.customerId });
       } else {
         const matchConditions = [];
         if (req.user._id) matchConditions.push({ userId: req.user._id });
         if (req.user.phone) matchConditions.push({ phone: req.user.phone });
         if (req.user.email) matchConditions.push({ email: req.user.email });
-        query.$or = matchConditions.length > 0 ? matchConditions : [{ _id: null }];
+        conditions.push(matchConditions.length > 0 ? { $or: matchConditions } : { _id: null });
       }
-    } else if (req.user?.role === 'agent' && req.user.assignedAreas && req.user.assignedAreas.length > 0) {
-      query.area = { $in: req.user.assignedAreas };
+    } else if (isLoanAgent && Array.isArray(req.user.assignedAreas) && req.user.assignedAreas.length > 0) {
+      conditions.push({ area: { $in: req.user.assignedAreas } });
     }
 
     if (search) {
-      query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { phone: { $regex: search, $options: 'i' } },
-        { area: { $regex: search, $options: 'i' } },
-      ];
+      const safeSearch = escapeRegex(search);
+      conditions.push({
+        $or: [
+          { name: { $regex: safeSearch, $options: 'i' } },
+          { phone: { $regex: safeSearch, $options: 'i' } },
+          { area: { $regex: safeSearch, $options: 'i' } },
+        ],
+      });
     }
 
     if (area && area !== 'all') {
-      query.area = area;
+      conditions.push({ area });
     }
 
     if (status && status !== 'all') {
-      query.status = status;
+      conditions.push({ status });
     }
+
+    const query = conditions.length > 0 ? { $and: conditions } : {};
 
     const customers = await Customer.find(query).sort({ createdAt: -1 });
 
@@ -135,8 +146,12 @@ export const getCustomers = async (req, res, next) => {
       };
     });
 
-    // Also get list of all unique areas for filter dropdown
-    const allAreas = await Customer.distinct('area');
+    // Also get list of allowed unique areas for filter dropdown
+    const allAreas = isClient
+      ? [...new Set(enrichedCustomers.map((c) => c.area).filter(Boolean))]
+      : isLoanAgent && Array.isArray(req.user.assignedAreas) && req.user.assignedAreas.length > 0
+      ? req.user.assignedAreas
+      : await Customer.distinct('area');
 
     res.status(200).json({
       success: true,
@@ -186,7 +201,7 @@ export const getCustomerById = async (req, res, next) => {
       loanConditions.push({
         customerId: { $in: [null, undefined, ''] },
         customerPhone: customer.phone,
-        customerName: new RegExp(`^${customer.name}$`, 'i'),
+        customerName: new RegExp(`^${escapeRegex(customer.name)}$`, 'i'),
       });
     }
     const loans = await Loan.find({ $or: loanConditions }).sort({ createdAt: -1 });

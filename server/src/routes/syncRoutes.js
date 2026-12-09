@@ -1,5 +1,5 @@
+import crypto from 'crypto';
 import express from 'express';
-import mongoose from 'mongoose';
 import Customer from '../models/Customer.js';
 import Loan from '../models/Loan.js';
 import Payment from '../models/Payment.js';
@@ -7,11 +7,12 @@ import Expense from '../models/Expense.js';
 import Investment from '../models/Investment.js';
 import DailyClosing from '../models/DailyClosing.js';
 import Settings from '../models/Settings.js';
-import { protect } from '../middleware/auth.js';
+import { protect, restrictTo } from '../middleware/auth.js';
+import { getISTDateStr } from '../utils/installmentHelpers.js';
 
 const router = express.Router();
 
-router.use(protect);
+router.use(protect, restrictTo('owner'));
 
 /**
  * Bulk Import / Migration endpoint
@@ -47,12 +48,17 @@ router.post('/import', async (req, res, next) => {
     // 1. Customers
     for (const item of customers) {
       if (!item || !item.name) continue;
-      const clientId = String(item.clientId || item._id || item.id || `cust_${Date.now()}`);
+      const clientId = String(item.clientId || item._id || item.id || `cust_${crypto.randomUUID()}`);
       const payload = { ...item, clientId, createdBy };
       delete payload._id;
 
+      const matchConditions = [{ clientId }];
+      if (item.phone) {
+        matchConditions.push({ phone: item.phone, name: item.name });
+      }
+
       await Customer.findOneAndUpdate(
-        { $or: [{ clientId }, { phone: item.phone, name: item.name }] },
+        { $or: matchConditions },
         { $set: payload },
         { upsert: true, new: true, setDefaultsOnInsert: true }
       );
@@ -62,8 +68,8 @@ router.post('/import', async (req, res, next) => {
     // 2. Loans
     for (const item of loans) {
       if (!item) continue;
-      const clientId = String(item.clientId || item._id || item.id || `loan_${Date.now()}`);
-      const loanNo = item.loanNo || item.loanId || `LN-${Date.now().toString().slice(-6)}`;
+      const clientId = String(item.clientId || item._id || item.id || `loan_${crypto.randomUUID()}`);
+      const loanNo = item.loanNo || item.loanId || `LN-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
       const payload = { ...item, clientId, loanNo, createdBy };
       delete payload._id;
 
@@ -78,8 +84,8 @@ router.post('/import', async (req, res, next) => {
     // 3. Payments
     for (const item of payments) {
       if (!item) continue;
-      const clientId = String(item.clientId || item._id || item.id || `pay_${Date.now()}`);
-      const receiptNo = item.receiptNo || `RCP-${Date.now().toString().slice(-6)}`;
+      const clientId = String(item.clientId || item._id || item.id || `pay_${crypto.randomUUID()}`);
+      const receiptNo = item.receiptNo || `RCP-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
       const payload = { ...item, clientId, receiptNo, createdBy };
       delete payload._id;
 
@@ -94,7 +100,7 @@ router.post('/import', async (req, res, next) => {
     // 4. Expenses
     for (const item of expenses) {
       if (!item) continue;
-      const clientId = String(item.clientId || item._id || item.id || `exp_${Date.now()}`);
+      const clientId = String(item.clientId || item._id || item.id || `exp_${crypto.randomUUID()}`);
       const payload = { ...item, clientId, createdBy };
       delete payload._id;
 
@@ -109,7 +115,7 @@ router.post('/import', async (req, res, next) => {
     // 5. Investments
     for (const item of investments) {
       if (!item) continue;
-      const clientId = String(item.clientId || item._id || item.id || `inv_${Date.now()}`);
+      const clientId = String(item.clientId || item._id || item.id || `inv_${crypto.randomUUID()}`);
       const payload = { ...item, clientId, createdBy };
       delete payload._id;
 
@@ -124,8 +130,8 @@ router.post('/import', async (req, res, next) => {
     // 6. Daily Closings
     for (const item of dailyClosings) {
       if (!item) continue;
-      const clientId = String(item.clientId || item._id || item.id || `closing_${Date.now()}`);
-      const date = item.date || new Date().toISOString().slice(0, 10);
+      const clientId = String(item.clientId || item._id || item.id || `closing_${crypto.randomUUID()}`);
+      const date = item.date || getISTDateStr(new Date());
       const payload = { ...item, clientId, date, createdBy };
       delete payload._id;
 
@@ -156,4 +162,3 @@ router.post('/import', async (req, res, next) => {
 });
 
 export default router;
-

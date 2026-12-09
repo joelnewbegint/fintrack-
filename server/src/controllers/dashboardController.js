@@ -13,8 +13,9 @@ import {
 export const getDashboardStats = async (req, res, next) => {
   try {
     const today = new Date();
-    const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    const endOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999);
+    const todayStr = getISTDateStr(today);
+    const startOfToday = new Date(`${todayStr}T00:00:00.000+05:30`);
+    const endOfToday = new Date(`${todayStr}T23:59:59.999+05:30`);
 
     // 1. Overall Loan Aggregate (Separating Active Loans vs Settled Loans)
     // Robust per-loan interest expression supporting upfront deduction, addon, disbursed difference, and interest percentage
@@ -53,9 +54,22 @@ export const getDashboardStats = async (req, res, next) => {
       ],
     };
 
-    const clientFilter = req.user?.role === 'client'
-      ? { $or: [{ customerId: { $in: [req.user.customerId, req.user._id].filter(Boolean) } }, ...(req.user.phone ? [{ customerPhone: req.user.phone }] : [])] }
+    const isClient = req.user?.role === 'client';
+    const clientCustIds = isClient ? [req.user.customerId, req.user._id].filter(Boolean) : [];
+    const clientFilter = isClient
+      ? {
+          $or: [
+            ...(clientCustIds.length > 0 ? [{ customerId: { $in: clientCustIds } }] : []),
+            ...(req.user.phone ? [{ customerPhone: req.user.phone }] : []),
+          ],
+        }
       : {};
+    if (isClient && clientFilter.$or.length === 0) {
+      clientFilter.$or.push({ _id: null });
+    }
+
+    const validLoanIds = isClient ? await Loan.find(clientFilter).distinct('_id') : [];
+    const paymentScopeFilter = isClient ? { loanId: { $in: validLoanIds } } : {};
 
     const loanMatchPipeline = Object.keys(clientFilter).length > 0 ? [{ $match: clientFilter }] : [];
 
@@ -295,7 +309,7 @@ export const getDashboardStats = async (req, res, next) => {
     // 3. Today's Collections (Payments already received today)
     const todayPaymentQuery = {
       date: { $gte: startOfToday, $lte: endOfToday },
-      ...(req.user?.role === 'client' ? { customerId: { $in: [req.user.customerId, req.user._id].filter(Boolean) } } : {}),
+      ...paymentScopeFilter,
     };
     const todayPayments = await Payment.find(todayPaymentQuery)
       .populate('customerId', 'name phone area')
@@ -349,7 +363,6 @@ export const getDashboardStats = async (req, res, next) => {
 
     const todayDueList = [];
     const derivedOverdueLoans = [];
-    const todayStr = getISTDateStr(today);
     let totalDueAmount = 0;
     let overdueInstallmentCount = 0;
     let nextCollection = null;
@@ -433,24 +446,22 @@ export const getDashboardStats = async (req, res, next) => {
       .sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0))
       .slice(0, 25);
 
-    // 6. Collection Trend Chart (Last 30 Days)
-    const thirtyDaysAgo = new Date();
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 29);
-    thirtyDaysAgo.setHours(0, 0, 0, 0);
+    // 6. Collection Trend Chart (Last 30 Days in IST)
+    const thirtyDaysAgo = new Date(startOfToday.getTime() - 29 * 24 * 60 * 60 * 1000);
 
-    const validLoanIds = await Loan.find(clientFilter).distinct('_id');
+    const trendMatch = {
+      date: { $gte: thirtyDaysAgo },
+      ...(isClient ? { loanId: { $in: validLoanIds } } : {}),
+    };
 
     const trendAggregate = await Payment.aggregate([
       {
-        $match: {
-          loanId: { $in: validLoanIds },
-          date: { $gte: thirtyDaysAgo },
-        },
+        $match: trendMatch,
       },
       {
         $group: {
           _id: {
-            $dateToString: { format: '%Y-%m-%d', date: '$date' },
+            $dateToString: { format: '%Y-%m-%d', date: '$date', timezone: 'Asia/Kolkata' },
           },
           total: { $sum: '$amount' },
           count: { $sum: 1 },
@@ -476,12 +487,12 @@ export const getDashboardStats = async (req, res, next) => {
     let peakCollection = { amount: 0, date: '', displayDate: '' };
 
     for (let i = 29; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const dateStr = d.toISOString().split('T')[0];
+      const d = new Date(startOfToday.getTime() - i * 24 * 60 * 60 * 1000);
+      const dateStr = getISTDateStr(d);
+      const [, monthNum, dayNum] = dateStr.split('-').map(Number);
       const entry = trendMap[dateStr];
       const amount = entry ? entry.total : 0;
-      const displayDate = `${d.getDate()}/${d.getMonth() + 1}`;
+      const displayDate = `${dayNum}/${monthNum}`;
 
       trendTotal30Days += amount;
       if (amount > peakCollection.amount) {
@@ -507,22 +518,22 @@ export const getDashboardStats = async (req, res, next) => {
       { name: 'Monthly (மாதத்தவணை)', key: 'monthly', value: financeTypesMap.monthly.lent, count: financeTypesMap.monthly.activeLoans, color: '#10b981' },
     ];
 
-    // 8. Monthly Profit / Collections Bar Chart (Last 6 months)
-    const sixMonthsAgo = new Date();
-    sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 5);
-    sixMonthsAgo.setDate(1);
-    sixMonthsAgo.setHours(0, 0, 0, 0);
+    // 8. Monthly Profit / Collections Bar Chart (Last 6 months in IST)
+    const [curYearIST, curMonthIST] = todayStr.split('-').map(Number);
+    const sixMonthStartUTC = new Date(Date.UTC(curYearIST, curMonthIST - 1 - 5, 1));
+    const sixMonthsAgo = new Date(`${sixMonthStartUTC.toISOString().slice(0, 10)}T00:00:00.000+05:30`);
 
     const monthlyAggregate = await Payment.aggregate([
       {
         $match: {
           date: { $gte: sixMonthsAgo },
+          ...paymentScopeFilter,
         },
       },
       {
         $group: {
           _id: {
-            $dateToString: { format: '%Y-%m', date: '$date' },
+            $dateToString: { format: '%Y-%m', date: '$date', timezone: 'Asia/Kolkata' },
           },
           collected: { $sum: '$amount' },
         },
@@ -538,50 +549,53 @@ export const getDashboardStats = async (req, res, next) => {
 
     const monthlyChartData = [];
     for (let i = 5; i >= 0; i--) {
-      const d = new Date();
-      d.setMonth(d.getMonth() - i);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const mDate = new Date(Date.UTC(curYearIST, curMonthIST - 1 - i, 1));
+      const y = mDate.getUTCFullYear();
+      const m = mDate.getUTCMonth();
+      const key = `${y}-${String(m + 1).padStart(2, '0')}`;
       const collected = monthlyMap[key] || 0;
       // Est profit proportion approx 12-15% of collection
       const profit = Math.round(collected * 0.15);
       monthlyChartData.push({
         monthKey: key,
-        month: `${monthNames[d.getMonth()]} ${d.getFullYear().toString().slice(-2)}`,
+        month: `${monthNames[m]} ${y.toString().slice(-2)}`,
         collected,
         profit,
       });
     }
 
-    // 9. Aggregate Total, Today, Category Breakdown & Full List of Expenses
-    const [expenseTotalAgg, todayExpenseAgg, dailyExpensesAgg, expenseByCategoryAgg, allExpensesList] = await Promise.all([
-      Expense.aggregate([{ $group: { _id: null, total: { $sum: '$amount' } } }]),
-      Expense.aggregate([
-        { $match: { date: { $gte: startOfToday, $lte: endOfToday } } },
-        { $group: { _id: null, total: { $sum: '$amount' } } },
-      ]),
-      Expense.aggregate([
-        {
-          $match: { date: { $gte: thirtyDaysAgo } },
-        },
-        {
-          $group: {
-            _id: { $dateToString: { format: '%Y-%m-%d', date: '$date' } },
-            total: { $sum: '$amount' },
-          },
-        },
-      ]),
-      Expense.aggregate([
-        {
-          $group: {
-            _id: { $ifNull: ['$category', 'miscellaneous'] },
-            total: { $sum: '$amount' },
-            count: { $sum: 1 },
-          },
-        },
-        { $sort: { total: -1 } },
-      ]),
-      Expense.find({}).sort({ date: -1, createdAt: -1 }).limit(150).lean(),
-    ]);
+    // 9. Aggregate Total, Today, Category Breakdown & Full List of Expenses (Owner/Agent only — hidden from client)
+    const [expenseTotalAgg, todayExpenseAgg, dailyExpensesAgg, expenseByCategoryAgg, allExpensesList] = isClient
+      ? [[], [], [], [], []]
+      : await Promise.all([
+          Expense.aggregate([{ $group: { _id: null, total: { $sum: '$amount' } } }]),
+          Expense.aggregate([
+            { $match: { date: { $gte: startOfToday, $lte: endOfToday } } },
+            { $group: { _id: null, total: { $sum: '$amount' } } },
+          ]),
+          Expense.aggregate([
+            {
+              $match: { date: { $gte: thirtyDaysAgo } },
+            },
+            {
+              $group: {
+                _id: { $dateToString: { format: '%Y-%m-%d', date: '$date', timezone: 'Asia/Kolkata' } },
+                total: { $sum: '$amount' },
+              },
+            },
+          ]),
+          Expense.aggregate([
+            {
+              $group: {
+                _id: { $ifNull: ['$category', 'miscellaneous'] },
+                total: { $sum: '$amount' },
+                count: { $sum: 1 },
+              },
+            },
+            { $sort: { total: -1 } },
+          ]),
+          Expense.find({}).sort({ date: -1, createdAt: -1 }).limit(150).lean(),
+        ]);
 
     const totalExpenses = expenseTotalAgg[0]?.total || 0;
     const todayExpenses = todayExpenseAgg[0]?.total || 0;
@@ -600,7 +614,10 @@ export const getDashboardStats = async (req, res, next) => {
     // 10. Daily Collection Breakdown (Grouped by Day and joining loan finance types & expenses)
     const dailyPaymentsDetailed = await Payment.aggregate([
       {
-        $match: { date: { $gte: thirtyDaysAgo } },
+        $match: {
+          date: { $gte: thirtyDaysAgo },
+          ...paymentScopeFilter,
+        },
       },
       {
         $lookup: {
@@ -615,7 +632,7 @@ export const getDashboardStats = async (req, res, next) => {
       },
       {
         $group: {
-          _id: { $dateToString: { format: '%Y-%m-%d', date: '$date' } },
+          _id: { $dateToString: { format: '%Y-%m-%d', date: '$date', timezone: 'Asia/Kolkata' } },
           totalCollected: { $sum: '$amount' },
           receiptsCount: { $sum: 1 },
           cashAmount: {
@@ -654,9 +671,8 @@ export const getDashboardStats = async (req, res, next) => {
       };
     });
 
-    // 10. Investment Capital Calculation
-    // Total investment recorded in the system
-    const allInvestments = await Investment.find().lean();
+    // 10. Investment Capital Calculation (Owner/Agent only — hidden from client)
+    const allInvestments = isClient ? [] : await Investment.find().lean();
     let totalInvested = 0;
     let totalReturned = 0;
     for (const inv of allInvestments) {
@@ -674,12 +690,14 @@ export const getDashboardStats = async (req, res, next) => {
     const disbursedFromHandCash = Number(totalStats.disbursedFromHandCash || 0);
     const handCashLoansCount = Number(totalStats.handCashLoansCount || 0);
 
-    const availableInvestment = Math.max(0, activeWorkingCapital - lentFromInvestment);
-    const netHandCash = Math.max(0, Number(totalStats.totalCollected || 0) - lentFromHandCash - Number(totalExpenses || 0));
-    const netAvailableCapital = Math.max(
-      0,
-      activeWorkingCapital + Number(totalStats.totalCollected || 0) - (totalPrincipalLent + Number(totalExpenses || 0))
-    );
+    const availableInvestment = isClient ? 0 : Math.max(0, activeWorkingCapital - lentFromInvestment);
+    const netHandCash = isClient ? 0 : Math.max(0, Number(totalStats.totalCollected || 0) - lentFromHandCash - Number(totalExpenses || 0));
+    const netAvailableCapital = isClient
+      ? 0
+      : Math.max(
+          0,
+          activeWorkingCapital + Number(totalStats.totalCollected || 0) - (totalPrincipalLent + Number(totalExpenses || 0))
+        );
 
     res.status(200).json({
       success: true,

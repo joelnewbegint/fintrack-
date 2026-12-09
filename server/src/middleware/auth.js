@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
+import { getJwtSecret } from '../utils/jwt.js';
 
 export const protect = async (req, res, next) => {
   let token;
@@ -19,20 +20,8 @@ export const protect = async (req, res, next) => {
   }
 
   try {
-    let user;
-    if (token.startsWith('fintrack_auth_owner_')) {
-      user = await User.findOne({ email: 'owner@fintrack.com' });
-    } else if (token.startsWith('fintrack_auth_agent_') || token.startsWith('fintrack_auth_loanagent_')) {
-      user = await User.findOne({ $or: [{ email: 'loanagent@fintrack.com' }, { email: 'agent@fintrack.com' }, { username: 'loanagent' }] });
-    } else if (token.startsWith('fintrack_auth_emiagent_')) {
-      user = await User.findOne({ $or: [{ email: 'emiagent@fintrack.com' }, { username: 'emiagent' }] });
-    } else {
-      const decoded = jwt.verify(
-        token,
-        process.env.JWT_SECRET || 'fintrack_super_secure_jwt_secret_key_2026_tamilnadu_finance'
-      );
-      user = await User.findById(decoded.id).select('-passwordHash');
-    }
+    const decoded = jwt.verify(token, getJwtSecret());
+    const user = await User.findById(decoded.id).select('-passwordHash');
 
     if (!user) {
       return res.status(401).json({

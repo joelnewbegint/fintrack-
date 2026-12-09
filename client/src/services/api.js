@@ -2691,38 +2691,62 @@ export const api = {
       throw new Error('Invalid backup file format');
     }
 
-    let customerCount = 0;
-    let loanCount = 0;
-    let paymentCount = 0;
+    const payload = data.data && typeof data.data === 'object' ? data.data : data;
 
-    if (Array.isArray(data.customers)) {
-      setStored(STORAGE_KEYS.CUSTOMERS, data.customers);
-      customerCount = data.customers.length;
+    const customers = Array.isArray(payload.customers) ? payload.customers : [];
+    const loans = Array.isArray(payload.loans) ? payload.loans : [];
+    const payments = Array.isArray(payload.payments) ? payload.payments : [];
+    const expenses = Array.isArray(payload.expenses) ? payload.expenses : [];
+    const investments = Array.isArray(payload.investments) ? payload.investments : [];
+    const dailyClosings = Array.isArray(payload.dailyClosings) ? payload.dailyClosings : [];
+    const settings = payload.settings && typeof payload.settings === 'object' ? payload.settings : null;
+
+    if (Array.isArray(payload.customers)) {
+      setStored(STORAGE_KEYS.CUSTOMERS, customers);
     }
-    if (Array.isArray(data.loans)) {
-      setStored(STORAGE_KEYS.LOANS, data.loans);
-      loanCount = data.loans.length;
+    if (Array.isArray(payload.loans)) {
+      setStored(STORAGE_KEYS.LOANS, loans);
     }
-    if (Array.isArray(data.payments)) {
-      setStored(STORAGE_KEYS.PAYMENTS, data.payments);
-      paymentCount = data.payments.length;
+    if (Array.isArray(payload.payments)) {
+      setStored(STORAGE_KEYS.PAYMENTS, payments);
     }
-    if (data.settings && typeof data.settings === 'object') {
-      setStored(STORAGE_KEYS.SETTINGS, data.settings);
+    if (settings) {
+      setStored(STORAGE_KEYS.SETTINGS, settings);
     }
-    if (Array.isArray(data.investments)) {
-      setStored(STORAGE_KEYS.INVESTMENTS, data.investments);
+    if (Array.isArray(payload.investments)) {
+      setStored(STORAGE_KEYS.INVESTMENTS, investments);
     }
-    if (Array.isArray(data.expenses)) {
-      setStored(STORAGE_KEYS.EXPENSES, data.expenses);
+    if (Array.isArray(payload.expenses)) {
+      setStored(STORAGE_KEYS.EXPENSES, expenses);
+    }
+
+    const res = await safeFetchJson('/api/sync/import', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify({
+        customers,
+        loans,
+        payments,
+        expenses,
+        investments,
+        dailyClosings,
+        settings,
+      }),
+    });
+
+    if (!res.ok || !res.data?.success) {
+      throw new Error(res.error || res.data?.message || 'Failed to upload restored backup to cloud server');
     }
 
     return {
       success: true,
-      imported: {
-        customers: customerCount,
-        loans: loanCount,
-        payments: paymentCount,
+      imported: res.data.imported || {
+        customers: customers.length,
+        loans: loans.length,
+        payments: payments.length,
+        expenses: expenses.length,
+        investments: investments.length,
+        dailyClosings: dailyClosings.length,
       },
     };
   },
@@ -3257,6 +3281,23 @@ export const api = {
     });
     if (res.ok && res.data?.success) return res.data;
     throw new Error(res.error || res.data?.message || 'Failed to delete evidence');
+  },
+
+  fetchEvidenceBlobUrl: async (fileUrl) => {
+    if (!fileUrl) return '';
+    if (/^(data|blob):/i.test(fileUrl)) return fileUrl;
+    const baseUrl = getApiBaseUrl();
+    const fullUrl = /^https?:\/\//i.test(fileUrl)
+      ? fileUrl
+      : `${baseUrl}${fileUrl.startsWith('/') ? '' : '/'}${fileUrl}`;
+    const headers = getHeaders();
+    delete headers['Content-Type'];
+    const res = await fetch(fullUrl, { headers });
+    if (!res.ok) {
+      throw new Error(`Failed to load evidence file (${res.status})`);
+    }
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
   },
 };
 

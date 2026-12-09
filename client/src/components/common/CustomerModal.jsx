@@ -731,18 +731,7 @@ export const CustomerModal = ({ customer = null, onClose, onSuccess }) => {
                         setIsAuthError(false);
                         setError('');
                       } else {
-                        // Reconnect session with authorized owner credentials
-                        const ownerUser = {
-                          id: 'auth_owner_001',
-                          name: 'Vasantha Kumar K (Owner)',
-                          email: 'owner@fintrack.com',
-                          role: 'owner',
-                        };
-                        const sessionToken = 'fintrack_auth_owner_' + Date.now();
-                        localStorage.setItem('fintrack_token', sessionToken);
-                        localStorage.setItem('fintrack_user', JSON.stringify(ownerUser));
-                        setIsAuthError(false);
-                        setError('');
+                        setError('Session expired. Please log out and sign in again. Form data remains saved.');
                       }
                     } catch (e) {
                       setError('Could not reconnect. Form data remains saved.');

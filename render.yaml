@@ -16,7 +16,7 @@ services:
       - key: MONGO_URI
         sync: false
       - key: JWT_SECRET
-        value: fintrack_super_secure_jwt_secret_key_2026_tamilnadu_finance
+        generateValue: true
       - key: JWT_EXPIRES_IN
         value: 7d
       - key: CLIENT_URL

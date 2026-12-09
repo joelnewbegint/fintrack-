@@ -60,11 +60,6 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     const verifyUser = async () => {
       if (token) {
-        if (token.startsWith('fintrack_auth_')) {
-          setLoading(false);
-          return;
-        }
-
         const controller = new AbortController();
         const timeoutId = setTimeout(() => {
           try {

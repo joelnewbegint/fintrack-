@@ -118,7 +118,15 @@ self.addEventListener('fetch', (event) => {
             }
             return networkResponse;
           })
-          .catch(() => cachedResponse);
+          .catch(async () => {
+            const fallbackMatch = await caches.match(request);
+            if (fallbackMatch) return fallbackMatch;
+            return new Response('Offline - resource unavailable', {
+              status: 503,
+              statusText: 'Service Unavailable',
+              headers: { 'Content-Type': 'text/plain' },
+            });
+          });
       })
     );
     return;

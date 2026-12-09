@@ -34,10 +34,17 @@ export const createLoan = async (req, res, next) => {
     const targetCustId = typeof customerId === 'object' && customerId !== null
       ? (customerId._id || customerId.id || customerId.clientId)
       : customerId;
+    if (!targetCustId) {
+      return res.status(400).json({ success: false, message: 'Customer ID is required' });
+    }
     const isObjId = mongoose.Types.ObjectId.isValid(targetCustId);
     const customer = isObjId
       ? await Customer.findById(targetCustId)
       : await Customer.findOne({ clientId: targetCustId });
+
+    if (!customer) {
+      return res.status(404).json({ success: false, message: 'Customer not found' });
+    }
 
     const customerName = req.body.customerName || (customer ? customer.name : '');
     const customerPhone = req.body.customerPhone || (customer ? customer.phone : '');
@@ -122,7 +129,7 @@ export const createLoan = async (req, res, next) => {
       clientId,
       createdBy,
       loanNo,
-      customerId: customer ? customer._id : targetCustId,
+      customerId: customer._id,
       customerName,
       customerPhone,
       customerArea,
@@ -352,41 +359,48 @@ export const getLoans = async (req, res, next) => {
   try {
     const { status, financeType, customerId, search, excludeClosed, view, compact } = req.query;
     const isCompact = compact === 'true' || compact === true;
-    let query = {};
+    const conditions = [];
 
     // Role-based Client / Loan Agent Isolation
     if (req.user?.role === 'client') {
       const clientCustIds = [req.user.customerId, req.user._id].filter(Boolean);
-      const orList = [{ customerId: { $in: clientCustIds } }];
+      const orList = [];
+      if (clientCustIds.length > 0) orList.push({ customerId: { $in: clientCustIds } });
       if (req.user.phone) orList.push({ customerPhone: req.user.phone });
-      query.$or = orList;
+      conditions.push(orList.length > 0 ? { $or: orList } : { _id: null });
     } else if (
-      (req.user?.role === 'loan_agent' || req.user?.role === 'agent') &&
-      req.user.assignedAreas &&
+      (req.user?.isLoanAgent || req.user?.role === 'loan_agent' || req.user?.role === 'agent') &&
+      Array.isArray(req.user.assignedAreas) &&
       req.user.assignedAreas.length > 0
     ) {
-      query.customerArea = { $in: req.user.assignedAreas };
+      conditions.push({ customerArea: { $in: req.user.assignedAreas } });
     }
 
     if (view === 'closed' || status === 'closed' || status === 'completed') {
-      query.$or = [
-        { status: { $in: ['completed', 'closed'] } },
-        { remainingBalance: { $lte: 0 } },
-      ];
+      conditions.push({
+        $or: [
+          { status: { $in: ['completed', 'closed'] } },
+          { remainingBalance: { $lte: 0 } },
+        ],
+      });
     } else if (excludeClosed === 'true' || excludeClosed === true || view === 'active' || status === 'active') {
-      query.status = { $nin: ['completed', 'closed'] };
-      query.remainingBalance = { $gt: 0 };
+      conditions.push({
+        status: { $nin: ['completed', 'closed'] },
+        remainingBalance: { $gt: 0 },
+      });
     } else if (status && status !== 'all') {
-      query.status = status;
+      conditions.push({ status });
     }
 
     if (financeType && financeType !== 'all') {
-      query.financeType = financeType;
+      conditions.push({ financeType });
     }
 
     if (customerId) {
-      query.customerId = customerId;
+      conditions.push({ customerId });
     }
+
+    const query = conditions.length > 0 ? { $and: conditions } : {};
 
     let loansQuery = Loan.find(query);
     if (isCompact) {
