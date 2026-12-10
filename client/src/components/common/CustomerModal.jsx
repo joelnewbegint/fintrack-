@@ -3,6 +3,7 @@ import api from '../../services/api';
 import { formatCurrency, formatDateForInput } from '../../utils/currency';
 import { useDeviceMode } from '../../context/DeviceModeContext';
 import { buildLoanAgreementPDF, downloadRepaymentSchedulePDF } from '../../utils/loanAgreementPdf';
+import RiskRadarBanner from './RiskRadarBanner';
 import {
   X,
   UserPlus,
@@ -1142,6 +1143,15 @@ export const CustomerModal = ({ customer = null, onClose, onSuccess }) => {
                     />
                   </div>
                 </div>
+
+                <RiskRadarBanner
+                  customerId={customer?._id || ''}
+                  phone={phone}
+                  idProofNumber={idProofNumber}
+                  guarantorPhone={guarantorPhone}
+                  guarantorName={guarantorName}
+                  currentModule="loans"
+                />
 
                 {/* Business / Notes */}
                 <div>

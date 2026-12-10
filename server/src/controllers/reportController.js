@@ -2,6 +2,7 @@ import Payment from '../models/Payment.js';
 import Loan from '../models/Loan.js';
 import Customer from '../models/Customer.js';
 import Settings from '../models/Settings.js';
+import DailyClosing from '../models/DailyClosing.js';
 import { getEffectiveDueDate, getISTDateStr } from '../utils/installmentHelpers.js';
 
 export const getDailyClosingReport = async (req, res, next) => {
@@ -135,6 +136,58 @@ export const getDailyClosingReport = async (req, res, next) => {
       );
     });
 
+    // 4. Live Agent Bag Counter breakdown (from day's payments + any submitted DailyClosing bags)
+    const bagMap = new Map();
+    payments.forEach((p) => {
+      const agentObj = p.collectedBy && typeof p.collectedBy === 'object' ? p.collectedBy : null;
+      const agentId = String(agentObj?._id || p.collectedBy || 'owner');
+      const agentName = agentObj?.name || 'Owner';
+      if (!bagMap.has(agentId)) {
+        bagMap.set(agentId, {
+          agentId,
+          agentName,
+          cashAmount: 0,
+          upiAmount: 0,
+          totalAmount: 0,
+          receiptsCount: 0,
+          visitedCount: 0,
+          promisedCount: 0,
+          shopClosedCount: 0,
+          submittedAt: null,
+        });
+      }
+      const entry = bagMap.get(agentId);
+      const amt = Number(p.amount) || 0;
+      entry.totalAmount += amt;
+      entry.receiptsCount += 1;
+      if (p.mode === 'cash') entry.cashAmount += amt;
+      if (p.mode === 'upi') entry.upiAmount += amt;
+    });
+
+    const closingDoc = await DailyClosing.findOne({ date: reportDateStr }).lean();
+    if (closingDoc && Array.isArray(closingDoc.agentBags)) {
+      closingDoc.agentBags.forEach((sb) => {
+        const key = String(sb.agentId || sb.agentName || 'owner');
+        const existing = bagMap.get(key) || {
+          agentId: key,
+          agentName: sb.agentName || 'Staff',
+          cashAmount: sb.cashAmount || 0,
+          upiAmount: sb.upiAmount || 0,
+          totalAmount: sb.totalAmount || 0,
+          receiptsCount: sb.receiptsCount || 0,
+        };
+        bagMap.set(key, {
+          ...existing,
+          visitedCount: sb.visitedCount || existing.visitedCount || 0,
+          promisedCount: sb.promisedCount || existing.promisedCount || 0,
+          shopClosedCount: sb.shopClosedCount || existing.shopClosedCount || 0,
+          submittedAt: sb.submittedAt || null,
+        });
+      });
+    }
+
+    const agentBags = Array.from(bagMap.values()).sort((a, b) => b.totalAmount - a.totalAmount);
+
     res.status(200).json({
       success: true,
       reportDate: reportDateStr,
@@ -147,6 +200,7 @@ export const getDailyClosingReport = async (req, res, next) => {
         totalReceiptsCount: payments.length,
         byFinanceType,
       },
+      agentBags,
       payments,
       expectedList,
     });

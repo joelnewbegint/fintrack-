@@ -29,6 +29,7 @@ import {
   Smartphone,
   Coins,
   Paperclip,
+  Route,
 } from 'lucide-react';
 
 export const MobileMoreSheet = ({
@@ -319,6 +320,24 @@ export const MobileMoreSheet = ({
                   )}
                 </div>
                 <p className="text-[10px] text-slate-400">Overdue alerts & scheduled dues</p>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-slate-400" />
+          </button>
+
+          <button
+            onClick={() => handleNav('beatSheet')}
+            className="w-full min-h-[48px] p-3 rounded-2xl glass hover:bg-sky-50 dark:hover:bg-sky-950/40 border border-sky-100 dark:border-sky-900/40 flex items-center justify-between text-left active:scale-98 transition"
+          >
+            <div className="flex items-center space-x-3">
+              <div className="w-8 h-8 rounded-xl bg-amber-100 dark:bg-amber-950 flex items-center justify-center text-amber-600">
+                <Route className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-slate-900 dark:text-white">
+                  {lang === 'ta' ? 'வசூல் பீட் & உறுதிப் பட்டியல்' : 'Vasool Beat Sheet & PTP'}
+                </p>
+                <p className="text-[10px] text-slate-400">Area route, shop closed & promise tracker</p>
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-slate-400" />

@@ -13,6 +13,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { openWhatsApp, generateEMIWhatsAppMessage } from '../../utils/emiWhatsapp';
+import VoiceCollectButton from '../../components/common/VoiceCollectButton';
 
 export const CollectEMIModal = ({
   isOpen,
@@ -197,6 +198,21 @@ export const CollectEMIModal = ({
         {!selectedLoan ? (
           /* Step 1: Search & Pick Borrower when opened globally */
           <div className="flex-1 overflow-hidden flex flex-col space-y-3 min-h-[260px]">
+            <VoiceCollectButton
+              candidates={availableLoans}
+              onParsed={(parsed) => {
+                if (parsed.matchedLoan) {
+                  hydrateLoanForm(parsed.matchedLoan);
+                  if (parsed.amount && parsed.amount > 0) setAmount(parsed.amount);
+                  if (parsed.mode && ['cash', 'upi', 'cheque'].includes(parsed.mode)) {
+                    setPaymentMode(parsed.mode);
+                  }
+                } else if (parsed.nameQuery) {
+                  setLoanSearch(parsed.nameQuery);
+                }
+              }}
+            />
+
             <div className="relative shrink-0">
               <Search className="w-4 h-4 text-[#0878D1] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -348,6 +364,18 @@ export const CollectEMIModal = ({
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
+              <div className="col-span-2">
+                <VoiceCollectButton
+                  compact={true}
+                  candidates={selectedLoan ? [selectedLoan] : availableLoans}
+                  onParsed={(parsed) => {
+                    if (parsed.amount && parsed.amount > 0) setAmount(parsed.amount);
+                    if (parsed.mode && ['cash', 'upi', 'cheque'].includes(parsed.mode)) {
+                      setPaymentMode(parsed.mode);
+                    }
+                  }}
+                />
+              </div>
               <div>
                 <label className="block text-xs font-bold text-[#183653] mb-1">
                   Collection Amount (₹) *
@@ -377,6 +405,18 @@ export const CollectEMIModal = ({
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
+              <div className="col-span-2">
+                <VoiceCollectButton
+                  compact={true}
+                  candidates={selectedLoan ? [selectedLoan] : availableLoans}
+                  onParsed={(parsed) => {
+                    if (parsed.amount && parsed.amount > 0) setAmount(parsed.amount);
+                    if (parsed.mode && ['cash', 'upi', 'cheque'].includes(parsed.mode)) {
+                      setPaymentMode(parsed.mode);
+                    }
+                  }}
+                />
+              </div>
               <div>
                 <label className="block text-xs font-bold text-[#183653] mb-1">
                   Late Fee / Penalty (₹)

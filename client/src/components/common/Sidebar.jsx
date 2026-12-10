@@ -25,6 +25,7 @@ import {
   Clock,
   Archive,
   Paperclip,
+  Route,
 } from 'lucide-react';
 
 export const Sidebar = ({
@@ -141,6 +142,7 @@ export const Sidebar = ({
       { id: 'dashboard', en: 'Dashboard', ta: 'முகப்பு', icon: LayoutDashboard },
       { id: 'customers', en: 'Customers', ta: 'வாடிக்கையாளர்கள்', icon: Users },
       { id: 'loans', en: 'Loans', ta: 'கடன் கணக்குகள்', icon: Coins, isGroup: true },
+      { id: 'beatSheet', en: 'Vasool Beat Sheet', ta: 'வசூல் பீட்', icon: Route },
       { id: 'payments', en: 'Payments', ta: 'தவணை வசூல்', icon: Receipt },
       { id: 'dailyClosing', en: 'Daily Closing', ta: 'தினசரி கணக்கு', icon: FileText },
       { id: 'calendar', en: 'Calendar', ta: 'நாட்காட்டி', icon: Calendar },
@@ -153,6 +155,7 @@ export const Sidebar = ({
       { id: 'dashboard', en: 'Dashboard', ta: 'கடன் முகப்பு', icon: LayoutDashboard },
       { id: 'customers', en: 'Customers', ta: 'வாடிக்கையாளர்கள்', icon: Users },
       { id: 'loans', en: 'Loans', ta: 'கடன் கணக்குகள்', icon: Coins, isGroup: true },
+      { id: 'beatSheet', en: 'Vasool Beat Sheet', ta: 'வசூல் பீட்', icon: Route },
       { id: 'payments', en: 'Payments', ta: 'தவணை வசூல்', icon: Receipt },
       { id: 'agents', en: 'Staff & Agents', ta: 'பணியாளர்கள்', icon: UserCheck },
       { id: 'expenses', en: 'Expenses', ta: 'செலவுகள்', icon: ArrowLeftRight },

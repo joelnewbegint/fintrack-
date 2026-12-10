@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../services/api';
+import RiskRadarBanner from '../../components/common/RiskRadarBanner';
 import {
   calculateProductEMI,
   createInitialCharges,
@@ -1301,6 +1302,15 @@ export const NewEMILoanModal = ({ isOpen, onClose, onSuccess }) => {
                 />
               </div>
             </div>
+
+            <RiskRadarBanner
+              emiCustomerId={selectedCustomerId || ''}
+              phone={customerPhone}
+              idProofNumber={aadhaar}
+              guarantorPhone={guarantorPhone}
+              guarantorName={guarantorName}
+              currentModule="emi"
+            />
           </section>
           )}
 
@@ -2201,6 +2211,16 @@ export const NewEMILoanModal = ({ isOpen, onClose, onSuccess }) => {
                 Tap pill to edit / மாற்ற தட்டவும்
               </span>
             </div>
+
+            <RiskRadarBanner
+              emiCustomerId={selectedCustomerId || ''}
+              phone={customerPhone}
+              idProofNumber={aadhaar}
+              guarantorPhone={guarantorPhone}
+              guarantorName={guarantorName}
+              currentModule="emi"
+              compact={true}
+            />
 
           <section className="rounded-2xl bg-white border border-[#D5E9FA] p-4 sm:p-5 space-y-4 shadow-xs">
             <div className="flex items-center space-x-2.5 pb-3 border-b border-[#EAF5FF]">

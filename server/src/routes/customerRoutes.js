@@ -6,6 +6,7 @@ import {
   createCustomer,
   updateCustomer,
   deleteCustomer,
+  checkCrossModuleRiskRadar,
 } from '../controllers/customerController.js';
 import { protect, restrictTo } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
@@ -37,6 +38,8 @@ const customerSchema = z.object({
 router.use(protect);
 
 router.get('/', getCustomers);
+router.post('/risk-radar', checkCrossModuleRiskRadar);
+router.get('/risk-radar', checkCrossModuleRiskRadar);
 router.get('/:id', getCustomerById);
 router.post('/', validate(customerSchema), createCustomer);
 router.put('/:id', updateCustomer);

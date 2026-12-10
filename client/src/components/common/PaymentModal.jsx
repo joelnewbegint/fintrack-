@@ -9,6 +9,7 @@ import { openWhatsApp, generateReceiptMessage } from '../../utils/whatsapp';
 import { getSyncQueue } from '../../services/offlineQueue';
 import { saveRecentName } from '../../utils/nameCorrection';
 import { saveRecentNumber } from '../../utils/numberCorrection';
+import VoiceCollectButton from './VoiceCollectButton';
 import {
   X,
   Check,
@@ -19,19 +20,32 @@ import {
   CreditCard,
   Coffee,
   AlertCircle,
+  AlertTriangle,
   Calculator,
   Sparkles,
   RefreshCw,
   Share2,
   CheckCircle,
+  CheckCircle2,
   RotateCcw,
   Pencil,
   Plus,
   Trash2,
   Calendar,
+  CalendarRange,
   Clock,
   ArrowLeft,
   ChevronRight,
+  Sun,
+  Layers,
+  Phone,
+  MapPin,
+  Hash,
+  Wallet,
+  Target,
+  Hourglass,
+  TrendingUp,
+  UserX,
 } from 'lucide-react';
 
 /**
@@ -1221,14 +1235,15 @@ export const PaymentModal = ({ loanItem = null, onClose, onSuccess }) => {
           <div className="flex-1 overflow-hidden flex flex-col min-h-0">
             {/* FIXED TOP SECTION: TODAY SUMMARY + SEARCH + 2-LINE FILTERS */}
             <div className="shrink-0 space-y-2 mb-2">
-              {/* 2) Today Summary Strip: 3 Cards + Thin Green Progress Bar */}
-              <div className="p-2.5 rounded-2xl bg-[#F3F9FF] dark:bg-slate-800/40 border border-[#D5E9FA] dark:border-slate-800 space-y-2">
+              {/* 2) Today Summary Strip: 3 Symbol-Tagged KPI Cards + Sleek Progress Bar */}
+              <div className="p-2.5 rounded-2xl bg-gradient-to-br from-[#F3F9FF] to-[#EAF5FF]/70 dark:from-slate-800/60 dark:to-slate-900/60 border border-[#D5E9FA] dark:border-slate-800 space-y-2 shadow-2xs">
                 <div className="grid grid-cols-3 gap-2 text-center">
                   {/* Due Today */}
                   <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-[#D5E9FA] dark:border-slate-800 shadow-2xs">
-                    <span className="text-[10px] text-[#647C95] dark:text-slate-400 font-bold uppercase block truncate">
-                      Due Today / தேவை
-                    </span>
+                    <div className="flex items-center justify-center gap-1 text-[10px] text-[#647C95] dark:text-slate-400 font-bold uppercase">
+                      <Target className="w-3 h-3 text-[#0878D1] shrink-0" />
+                      <span className="truncate">Due / தேவை</span>
+                    </div>
                     <p className="text-xs sm:text-sm font-black text-[#183653] dark:text-white tabular-nums mt-0.5">
                       {formatCurrency(todayMetrics.due)}
                     </p>
@@ -1236,9 +1251,10 @@ export const PaymentModal = ({ loanItem = null, onClose, onSuccess }) => {
 
                   {/* Collected */}
                   <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-emerald-200/80 dark:border-emerald-800/60 shadow-2xs">
-                    <span className="text-[10px] text-[#18A879] font-bold uppercase block truncate">
-                      Collected / வரவு
-                    </span>
+                    <div className="flex items-center justify-center gap-1 text-[10px] text-[#18A879] font-bold uppercase">
+                      <CheckCircle2 className="w-3 h-3 text-[#18A879] shrink-0" />
+                      <span className="truncate">Paid / வரவு</span>
+                    </div>
                     <p className="text-xs sm:text-sm font-black text-[#18A879] tabular-nums mt-0.5">
                       {formatCurrency(todayMetrics.collected)}
                     </p>
@@ -1246,9 +1262,10 @@ export const PaymentModal = ({ loanItem = null, onClose, onSuccess }) => {
 
                   {/* Pending */}
                   <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-amber-800/60 shadow-2xs">
-                    <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold uppercase block truncate">
-                      Pending / நிலுவை
-                    </span>
+                    <div className="flex items-center justify-center gap-1 text-[10px] text-amber-600 dark:text-amber-400 font-bold uppercase">
+                      <Hourglass className="w-3 h-3 text-amber-500 shrink-0" />
+                      <span className="truncate">Pending / நிலுவை</span>
+                    </div>
                     <p className="text-xs sm:text-sm font-black text-amber-600 dark:text-amber-400 tabular-nums mt-0.5">
                       {formatCurrency(todayMetrics.pending)}
                     </p>
@@ -1258,21 +1275,45 @@ export const PaymentModal = ({ loanItem = null, onClose, onSuccess }) => {
                 {/* Thin Green Progress Bar */}
                 <div className="space-y-1">
                   <div className="flex justify-between items-center text-[10px] font-bold text-[#647C95] dark:text-slate-400 px-0.5">
-                    <span>Percent Collected / வசூல் சதவீதம்</span>
-                    <span className="text-[#18A879] font-mono font-bold">{todayMetrics.pct}%</span>
+                    <span className="inline-flex items-center gap-1">
+                      <TrendingUp className="w-3 h-3 text-[#18A879]" />
+                      <span>Percent Collected / வசூல் சதவீதம்</span>
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded-full bg-emerald-100/80 dark:bg-emerald-950/60 text-[#18A879] font-mono font-black text-[10px]">
+                      {todayMetrics.pct}%
+                    </span>
                   </div>
-                  <div className="w-full h-1.5 rounded-full bg-[#EAF5FF] dark:bg-slate-700 overflow-hidden">
+                  <div className="w-full h-1.5 rounded-full bg-[#DCEEFF] dark:bg-slate-700 overflow-hidden">
                     <div
-                      className="h-full bg-[#18A879] transition-all duration-300 rounded-full"
+                      className="h-full bg-gradient-to-r from-[#18A879] to-[#22C58E] transition-all duration-300 rounded-full"
                       style={{ width: `${todayMetrics.pct}%` }}
                     />
                   </div>
                 </div>
               </div>
 
-              {/* 3) Clean Search Field */}
+              {/* 3) Voice Quick-Collect + Clean Search Field */}
+              <VoiceCollectButton
+                candidates={activeLoansList}
+                onParsed={(parsed) => {
+                  if (parsed.matchedLoan) {
+                    const m = parsed.matchedLoan;
+                    const fallbackAmt = Number(m.dueAmount || m.installmentAmount || 0);
+                    const finalAmt = parsed.amount && parsed.amount > 0 ? parsed.amount : fallbackAmt;
+                    setSelectedLoan(m);
+                    setAmount(finalAmt);
+                    if (parsed.mode && ['cash', 'upi'].includes(parsed.mode)) {
+                      setMode(parsed.mode);
+                    }
+                    setDate(getInitialDate(m));
+                  } else if (parsed.nameQuery) {
+                    setSearchQuery(parsed.nameQuery);
+                  }
+                }}
+              />
+
               <div className="relative">
-                <Search className="w-4 h-4 text-[#647C95] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-4 h-4 text-[#0878D1] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
@@ -1291,31 +1332,89 @@ export const PaymentModal = ({ loanItem = null, onClose, onSuccess }) => {
                 )}
               </div>
 
-              {/* Filter Chips: 2-line wrap without horizontal scroll */}
-              <div className="flex flex-wrap gap-1.5 pt-0.5">
-                {[
-                  { id: 'pending_today', label: 'Pending today / இன்றைய நிலுவை' },
-                  { id: 'all', label: 'All / அனைத்தும்' },
-                  { id: 'daily', label: 'Daily' },
-                  { id: 'weekly', label: 'Weekly' },
-                  { id: 'monthly', label: 'Monthly' },
-                ].map((chip) => {
-                  const isSelected = activeFilter === chip.id;
-                  return (
-                    <button
-                      key={chip.id}
-                      type="button"
-                      onClick={() => setActiveFilter(chip.id)}
-                      className={`px-3 py-1.5 rounded-full text-xs transition border ${
-                        isSelected
-                          ? 'bg-[#0878D1] border-[#0878D1] text-white shadow-xs font-bold'
-                          : 'bg-white dark:bg-slate-800 border-[#D5E9FA] dark:border-slate-700 text-[#647C95] dark:text-slate-300 hover:bg-[#F3F9FF] dark:hover:bg-slate-700 font-medium'
-                      }`}
-                    >
-                      {chip.label}
-                    </button>
-                  );
-                })}
+              {/* Filter Chips: Balanced 2-row option bar with dedicated symbols */}
+              <div className="space-y-1.5 pt-0.5">
+                {/* Row 1: Collection Scope */}
+                <div className="grid grid-cols-2 gap-1.5">
+                  {[
+                    {
+                      id: 'pending_today',
+                      label: 'Pending Today / நிலுவை',
+                      Icon: Clock,
+                    },
+                    {
+                      id: 'all',
+                      label: 'All Loans / அனைத்தும்',
+                      Icon: Layers,
+                    },
+                  ].map(({ id, label, Icon }) => {
+                    const isSelected = activeFilter === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setActiveFilter(id)}
+                        className={`h-8 px-2.5 rounded-xl text-[11px] transition border flex items-center justify-center gap-1.5 ${
+                          isSelected
+                            ? 'bg-[#0878D1] border-[#0878D1] text-white shadow-xs font-black'
+                            : 'bg-white dark:bg-slate-800 border-[#D5E9FA] dark:border-slate-700 text-[#647C95] dark:text-slate-300 hover:bg-[#F3F9FF] dark:hover:bg-slate-700 font-bold'
+                        }`}
+                      >
+                        <Icon className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-white' : 'text-[#0878D1]'}`} />
+                        <span className="truncate">{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Row 2: Scheme Type */}
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    {
+                      id: 'daily',
+                      label: 'Daily',
+                      sub: 'தினசரி',
+                      Icon: Sun,
+                      activeCls: 'bg-orange-500 border-orange-500 text-white shadow-xs',
+                      iconCls: 'text-orange-500',
+                    },
+                    {
+                      id: 'weekly',
+                      label: 'Weekly',
+                      sub: 'வாரம்',
+                      Icon: CalendarRange,
+                      activeCls: 'bg-[#0878D1] border-[#0878D1] text-white shadow-xs',
+                      iconCls: 'text-[#0878D1]',
+                    },
+                    {
+                      id: 'monthly',
+                      label: 'Monthly',
+                      sub: 'மாதம்',
+                      Icon: Calendar,
+                      activeCls: 'bg-[#18A879] border-[#18A879] text-white shadow-xs',
+                      iconCls: 'text-[#18A879]',
+                    },
+                  ].map(({ id, label, sub, Icon, activeCls, iconCls }) => {
+                    const isSelected = activeFilter === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setActiveFilter(id)}
+                        className={`h-8 px-2 rounded-xl text-[11px] transition border flex items-center justify-center gap-1.5 ${
+                          isSelected
+                            ? `${activeCls} font-black`
+                            : 'bg-white dark:bg-slate-800 border-[#D5E9FA] dark:border-slate-700 text-[#183653] dark:text-slate-200 hover:bg-[#F3F9FF] dark:hover:bg-slate-700 font-bold'
+                        }`}
+                      >
+                        <Icon className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-white' : iconCls}`} />
+                        <span className="truncate">
+                          {label} <span className={`text-[9px] ${isSelected ? 'text-white/85' : 'text-[#647C95]'}`}>· {sub}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
@@ -1445,19 +1544,29 @@ export const PaymentModal = ({ loanItem = null, onClose, onSuccess }) => {
                           handleCardClick(l);
                         }
                       }}
-                      className={`p-3.5 sm:p-4 rounded-2xl border transition-all cursor-pointer relative shadow-2xs group outline-none focus:ring-2 focus:ring-[#0878D1]/30 ${
+                      className={`p-3.5 sm:p-4 rounded-2xl border border-l-4 transition-all cursor-pointer relative shadow-2xs group outline-none focus:ring-2 focus:ring-[#0878D1]/30 ${
                         isCollected
-                          ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800'
+                          ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 border-l-[#18A879] dark:border-emerald-800'
                           : isTodayHoliday
-                          ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-300 dark:border-amber-700'
-                          : 'bg-white dark:bg-slate-900 hover:bg-[#F3F9FF] dark:hover:bg-slate-850 border-[#D5E9FA] dark:border-slate-800 shadow-2xs hover:border-[#0878D1]/40'
+                          ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 border-l-amber-500 dark:border-amber-700'
+                          : overdueMetrics.count > 0
+                          ? 'bg-white dark:bg-slate-900 hover:bg-rose-50/30 dark:hover:bg-slate-850 border-[#D5E9FA] border-l-rose-500 dark:border-slate-800 hover:border-rose-300'
+                          : 'bg-white dark:bg-slate-900 hover:bg-[#F3F9FF] dark:hover:bg-slate-850 border-[#D5E9FA] border-l-[#0878D1] dark:border-slate-800 hover:border-[#0878D1]/50'
                       }`}
                     >
-                      {/* ROW 1: Initial avatar, name, scheme tag, overdue badge, chevron */}
+                      {/* ROW 1: Initial avatar, name, scheme tag with icon, overdue badge, chevron */}
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center space-x-2.5 min-w-0 flex-1">
                           {/* Round initial avatar */}
-                          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-br from-[#0878D1] to-[#064B8E] text-white font-black text-xs flex items-center justify-center shrink-0 shadow-xs">
+                          <div
+                            className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full text-white font-black text-xs flex items-center justify-center shrink-0 shadow-xs ${
+                              isCollected
+                                ? 'bg-gradient-to-br from-[#18A879] to-[#138861]'
+                                : isTodayHoliday
+                                ? 'bg-gradient-to-br from-amber-500 to-amber-600'
+                                : 'bg-gradient-to-br from-[#0878D1] to-[#064B8E]'
+                            }`}
+                          >
                             {pName.primary
                               .split(' ')
                               .map((n) => n[0])
@@ -1466,7 +1575,7 @@ export const PaymentModal = ({ loanItem = null, onClose, onSuccess }) => {
                               .toUpperCase() || 'VK'}
                           </div>
 
-                          <div className="flex items-center space-x-2 flex-wrap gap-y-1 min-w-0 flex-1">
+                          <div className="flex items-center space-x-1.5 flex-wrap gap-y-1 min-w-0 flex-1">
                             <span
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -1477,26 +1586,48 @@ export const PaymentModal = ({ loanItem = null, onClose, onSuccess }) => {
                             >
                               {pName.primary}
                             </span>
-                            <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-[#EAF5FF] dark:bg-slate-800 text-[#0878D1] dark:text-[#55B8F5] border border-[#D5E9FA] dark:border-slate-700 shrink-0">
-                              {l.financeType || 'daily'}
-                            </span>
+
+                            {/* Scheme Tag with dedicated symbol */}
+                            {(() => {
+                              const ft = String(l.financeType || 'daily').toLowerCase();
+                              const SchemeIcon =
+                                ft === 'weekly' ? CalendarRange : ft === 'monthly' ? Calendar : Sun;
+                              const schemeStyle =
+                                ft === 'weekly'
+                                  ? 'bg-[#EAF5FF] dark:bg-slate-800 text-[#0878D1] dark:text-[#55B8F5] border-[#D5E9FA] dark:border-slate-700'
+                                  : ft === 'monthly'
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-[#18A879] dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                                  : 'bg-orange-50 dark:bg-orange-950/50 text-orange-600 dark:text-orange-300 border-orange-200 dark:border-orange-800';
+                              return (
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase border shrink-0 inline-flex items-center gap-1 ${schemeStyle}`}
+                                >
+                                  <SchemeIcon className="w-2.5 h-2.5" />
+                                  <span>{ft}</span>
+                                </span>
+                              );
+                            })()}
 
                             {/* Overdue Badge (if overdueCount > 0 and not paid today and not holiday today) */}
                             {!isCollected && !isTodayHoliday && overdueMetrics.count > 0 && (
-                              <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800 shrink-0">
-                                Overdue {overdueMetrics.count} · {formatCurrency(overdueMetrics.amount)}
+                              <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-800 shrink-0 inline-flex items-center gap-1">
+                                <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
+                                <span>
+                                  Overdue {overdueMetrics.count} · {formatCurrency(overdueMetrics.amount)}
+                                </span>
                               </span>
                             )}
 
                             {/* Holiday Today Badge */}
                             {isTodayHoliday && (
-                              <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-700 shrink-0 flex items-center space-x-1">
-                                <span>🏖️ Holiday today / இன்று விடுமுறை</span>
+                              <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-700 shrink-0 inline-flex items-center gap-1">
+                                <Coffee className="w-2.5 h-2.5 shrink-0" />
+                                <span>Holiday / இன்று விடுமுறை</span>
                               </span>
                             )}
 
                             {isPendingSync && (
-                              <span className="px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-amber-100 text-amber-800 border border-amber-300 flex items-center space-x-1 shrink-0">
+                              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-100 text-amber-800 border border-amber-300 flex items-center space-x-1 shrink-0">
                                 <Clock className="w-2.5 h-2.5 animate-spin" />
                                 <span>Syncing</span>
                               </span>
@@ -1510,39 +1641,42 @@ export const PaymentModal = ({ loanItem = null, onClose, onSuccess }) => {
                         </div>
                       </div>
 
-                      {/* ROW 2: Loan number, phone, area, then Bal: ₹... in amber and per-due amount */}
+                      {/* ROW 2: Crisp icon-prefixed Loan #, Phone, Area, and Balance + Due */}
                       <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs">
-                        <div className="flex items-center space-x-2 text-[#647C95] dark:text-slate-400 font-medium truncate">
-                          <span className="font-bold text-[#0878D1] dark:text-[#55B8F5] font-mono">
-                            {l.loanNo}
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[#647C95] dark:text-slate-400 font-medium min-w-0">
+                          <span className="font-bold text-[#0878D1] dark:text-[#55B8F5] font-mono inline-flex items-center gap-0.5">
+                            <Hash className="w-3 h-3 opacity-80" />
+                            <span>{l.loanNo}</span>
                           </span>
                           {custPhone && (
-                            <span className="truncate">
-                              • 📞 {custPhone}
+                            <span className="inline-flex items-center gap-1 truncate">
+                              <Phone className="w-3 h-3 text-[#647C95] shrink-0" />
+                              <span>{custPhone}</span>
                             </span>
                           )}
                           {custArea && (
-                            <span className="truncate">
-                              • 📍 {custArea}
+                            <span className="inline-flex items-center gap-1 truncate">
+                              <MapPin className="w-3 h-3 text-rose-500/80 shrink-0" />
+                              <span>{custArea}</span>
                             </span>
                           )}
                         </div>
 
                         <div className="flex items-center space-x-1.5">
                           {isCollected ? (
-                            <div className="flex items-center space-x-1.5 text-xs font-black text-[#18A879]">
+                            <div className="flex items-center space-x-1 text-xs font-black text-[#18A879]">
                               <CheckCircle className="w-3.5 h-3.5 shrink-0" />
                               <span>
-                                Collected {formatCurrency(collectedInfo.amount)} today · Bal{' '}
-                                {formatCurrency(remBal)}
+                                Paid {formatCurrency(collectedInfo.amount)} · Bal {formatCurrency(remBal)}
                               </span>
                             </div>
                           ) : (
                             <div className="flex items-center space-x-1.5 text-xs">
-                              <span className="font-black text-amber-600 dark:text-amber-500">
-                                Bal: {formatCurrency(remBal)}
+                              <span className="inline-flex items-center gap-1 font-black text-amber-600 dark:text-amber-500">
+                                <Wallet className="w-3 h-3 opacity-80" />
+                                <span>{formatCurrency(remBal)}</span>
                               </span>
-                              <span className="text-[#647C95] dark:text-slate-400">
+                              <span className="text-[#647C95] dark:text-slate-400 font-semibold">
                                 · {formatCurrency(instAmt)} / due
                               </span>
                             </div>
@@ -1550,7 +1684,7 @@ export const PaymentModal = ({ loanItem = null, onClose, onSuccess }) => {
                         </div>
                       </div>
 
-                      {/* ROW 3: Action Row (Green Collect button [takes remaining width], square pencil button, amber Holiday button) */}
+                      {/* ROW 3: Action Row with clear symbols for every option */}
                       <div className="mt-3 pt-2.5 border-t border-[#EAF5FF] dark:border-slate-800 flex items-center space-x-2">
                         {isCollected ? (
                           <>
@@ -1590,10 +1724,10 @@ export const PaymentModal = ({ loanItem = null, onClose, onSuccess }) => {
                                 className="px-3.5 py-2 min-h-[40px] rounded-xl bg-white dark:bg-slate-800 hover:bg-amber-100 border border-amber-400 text-amber-800 dark:text-amber-300 text-xs font-bold active:scale-95 transition flex items-center space-x-1.5 shadow-2xs shrink-0"
                               >
                                 <RotateCcw className="w-3.5 h-3.5" />
-                                <span>Undo Holiday / ரத்து</span>
+                                <span>Undo / ரத்து</span>
                               </button>
                             )}
-                            {/* Square Pencil Button */}
+                            {/* Edit / Custom Button */}
                             <button
                               type="button"
                               onClick={(e) => {
@@ -1601,9 +1735,10 @@ export const PaymentModal = ({ loanItem = null, onClose, onSuccess }) => {
                                 handleOpenPencil(l);
                               }}
                               title="Edit amount / advance payment"
-                              className="w-10 h-10 rounded-xl border border-[#D5E9FA] dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-[#EAF5FF] dark:hover:bg-slate-700 text-[#0878D1] dark:text-[#55B8F5] flex items-center justify-center shrink-0 active:scale-95 transition shadow-2xs"
+                              className="min-h-[40px] px-3 rounded-xl border border-[#D5E9FA] dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-[#EAF5FF] dark:hover:bg-slate-700 text-[#0878D1] dark:text-[#55B8F5] font-bold text-xs flex items-center gap-1.5 shrink-0 active:scale-95 transition shadow-2xs"
                             >
-                              <Pencil className="w-4 h-4" />
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">Edit</span>
                             </button>
                           </>
                         ) : (
@@ -1616,7 +1751,7 @@ export const PaymentModal = ({ loanItem = null, onClose, onSuccess }) => {
                                 e.stopPropagation();
                                 handleDirectCollect(l);
                               }}
-                              className="flex-1 bg-[#18A879] hover:bg-[#138861] disabled:opacity-50 text-white min-h-[40px] px-4 py-2 rounded-xl text-xs sm:text-sm font-black shadow-xs flex items-center justify-center space-x-2 active:scale-95 transition"
+                              className="flex-1 bg-gradient-to-r from-[#18A879] to-[#139469] hover:brightness-105 disabled:opacity-50 text-white min-h-[40px] px-4 py-2 rounded-xl text-xs sm:text-sm font-black shadow-xs flex items-center justify-center space-x-1.5 active:scale-95 transition"
                             >
                               {isCollectingThis ? (
                                 <>
@@ -1625,13 +1760,13 @@ export const PaymentModal = ({ loanItem = null, onClose, onSuccess }) => {
                                 </>
                               ) : (
                                 <>
-                                  <Check className="w-4 h-4 stroke-[3]" />
+                                  <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
                                   <span>Collect {formatCurrency(collectAmount)}</span>
                                 </>
                               )}
                             </button>
 
-                            {/* Square Pencil Button: Opens Full Form for Custom/Advance/Multi-Date */}
+                            {/* Edit / Custom Amount Button */}
                             <button
                               type="button"
                               onClick={(e) => {
@@ -1639,9 +1774,10 @@ export const PaymentModal = ({ loanItem = null, onClose, onSuccess }) => {
                                 handleOpenPencil(l);
                               }}
                               title="Edit amount / advance payment"
-                              className="w-10 h-10 rounded-xl border border-[#D5E9FA] dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-[#EAF5FF] dark:hover:bg-slate-700 text-[#0878D1] dark:text-[#55B8F5] flex items-center justify-center shrink-0 active:scale-95 transition shadow-2xs"
+                              className="min-h-[40px] px-3 rounded-xl border border-[#D5E9FA] dark:border-slate-700 bg-[#F3F9FF] dark:bg-slate-800 hover:bg-[#EAF5FF] dark:hover:bg-slate-700 text-[#0878D1] dark:text-[#55B8F5] font-bold text-xs flex items-center gap-1.5 shrink-0 active:scale-95 transition shadow-2xs"
                             >
-                              <Pencil className="w-4 h-4" />
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span>Edit</span>
                             </button>
 
                             {/* Amber Holiday Button */}
@@ -1652,9 +1788,9 @@ export const PaymentModal = ({ loanItem = null, onClose, onSuccess }) => {
                                 handleOpenHolidayModal(l);
                               }}
                               title="Declare holiday for this loan"
-                              className="min-h-[40px] px-3.5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 text-amber-700 dark:text-amber-400 font-bold text-xs flex items-center space-x-1.5 shrink-0 active:scale-95 transition shadow-2xs"
+                              className="min-h-[40px] px-3 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 text-amber-700 dark:text-amber-400 font-bold text-xs flex items-center space-x-1.5 shrink-0 active:scale-95 transition shadow-2xs"
                             >
-                              <Coffee className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                              <Coffee className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                               <span>Holiday</span>
                             </button>
                           </>
@@ -1793,7 +1929,8 @@ export const PaymentModal = ({ loanItem = null, onClose, onSuccess }) => {
                     : 'text-[#647C95] hover:text-[#183653] dark:text-slate-300'
                 }`}
               >
-                <span>🏖️ Holiday / விடுமுறை</span>
+                <Coffee className="w-3.5 h-3.5 shrink-0" />
+                <span>Holiday / விடுமுறை</span>
               </button>
               <button
                 type="button"
@@ -1807,7 +1944,8 @@ export const PaymentModal = ({ loanItem = null, onClose, onSuccess }) => {
                     : 'text-[#647C95] hover:text-[#183653] dark:text-slate-300'
                 }`}
               >
-                <span>👤 Leave / விடுப்பு</span>
+                <UserX className="w-3.5 h-3.5 shrink-0" />
+                <span>Leave / விடுப்பு</span>
               </button>
             </div>
 
@@ -1890,6 +2028,14 @@ export const PaymentModal = ({ loanItem = null, onClose, onSuccess }) => {
             ) : (
               /* Payment Entry Fields */
               <div className="space-y-3">
+                <VoiceCollectButton
+                  compact={true}
+                  candidates={selectedLoan ? [selectedLoan] : activeLoansList}
+                  onParsed={(parsed) => {
+                    if (parsed.amount && parsed.amount > 0) setAmount(parsed.amount);
+                    if (parsed.mode && ['cash', 'upi'].includes(parsed.mode)) setMode(parsed.mode);
+                  }}
+                />
                 {/* Advance Payment Presets */}
                 <div>
                   <div className="flex items-center justify-between mb-1">

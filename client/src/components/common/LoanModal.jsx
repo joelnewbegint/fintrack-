@@ -6,6 +6,9 @@ import { useDeviceMode } from '../../context/DeviceModeContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { buildLoanAgreementPDF, downloadRepaymentSchedulePDF } from '../../utils/loanAgreementPdf';
 import SmartNameInput from './SmartNameInput';
+import TrustScoreBadge from './TrustScoreBadge';
+import RiskRadarBanner from './RiskRadarBanner';
+import { computeBorrowerTrustScore } from '../../utils/trustScore';
 import { saveRecentName } from '../../utils/nameCorrection';
 import { saveRecentNumber } from '../../utils/numberCorrection';
 import {
@@ -141,6 +144,9 @@ export const LoanModal = ({ customers = [], initialCustomerId = '', onClose, onS
 
   const selectedCustomer = customerList.find((c) => c._id === customerId);
   const parsedCustomer = parseCustomerName(selectedCustomer?.name || 'Customer');
+  const selectedTrustScore =
+    selectedCustomer?.trustScore ||
+    (selectedCustomer ? computeBorrowerTrustScore({ loans: [] }) : null);
 
   // Prepopulate customer's existing photo if available
   useEffect(() => {
@@ -722,6 +728,11 @@ export const LoanModal = ({ customers = [], initialCustomerId = '', onClose, onS
                                     <span>{c.phone}</span>
                                     {c.area && <span>• {c.area}</span>}
                                   </div>
+                                  {c.trustScore && (
+                                    <div className="mt-1">
+                                      <TrustScoreBadge trustScore={c.trustScore} lang={lang} showLimit={false} compact={true} />
+                                    </div>
+                                  )}
                                 </div>
                               </div>
                               <div className="shrink-0 ml-2">
@@ -739,6 +750,17 @@ export const LoanModal = ({ customers = [], initialCustomerId = '', onClose, onS
                       )}
                     </div>
                   </>
+                )}
+
+                {selectedCustomer && (
+                  <RiskRadarBanner
+                    customerId={selectedCustomer._id}
+                    phone={selectedCustomer.phone}
+                    idProofNumber={selectedCustomer.idProofNumber}
+                    guarantorPhone={selectedCustomer.guarantor?.phone}
+                    guarantorName={selectedCustomer.guarantor?.name}
+                    currentModule="loans"
+                  />
                 )}
               </div>
             )}
@@ -933,6 +955,27 @@ export const LoanModal = ({ customers = [], initialCustomerId = '', onClose, onS
                     ))}
                   </div>
                 </div>
+
+                {/* Borrower Trust & Renewal Eligibility Safe Limit Banner */}
+                {selectedTrustScore && (
+                  <div className="p-3 rounded-2xl bg-[#F3F9FF] dark:bg-slate-800/70 border border-[#D5E9FA] dark:border-slate-700 flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-1">
+                      <TrustScoreBadge trustScore={selectedTrustScore} lang={lang} showLimit={true} compact={true} />
+                      <p className="text-[10.5px] text-[#647C95] dark:text-slate-400">
+                        {selectedTrustScore.summary}
+                      </p>
+                    </div>
+                    {selectedTrustScore.suggestedSafeLimit > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => handlePresetPrincipal(selectedTrustScore.suggestedSafeLimit)}
+                        className="px-2.5 py-1.5 rounded-xl bg-[#0878D1] hover:bg-[#064B8E] text-white text-[11px] font-black shadow-2xs transition active:scale-95 shrink-0"
+                      >
+                        {lang === 'ta' ? 'பரிந்துரை வரம்பு' : 'Use Safe Limit'} ({formatCurrency(selectedTrustScore.suggestedSafeLimit)})
+                      </button>
+                    )}
+                  </div>
+                )}
 
                 {/* Principal Amount (₹) with Quick Chips */}
                 <div>
@@ -1209,6 +1252,18 @@ export const LoanModal = ({ customers = [], initialCustomerId = '', onClose, onS
                     </p>
                   </div>
                 </div>
+
+                {selectedCustomer && (
+                  <RiskRadarBanner
+                    customerId={selectedCustomer._id}
+                    phone={selectedCustomer.phone}
+                    idProofNumber={selectedCustomer.idProofNumber}
+                    guarantorPhone={selectedCustomer.guarantor?.phone}
+                    guarantorName={selectedCustomer.guarantor?.name}
+                    currentModule="loans"
+                    compact={true}
+                  />
+                )}
 
                 {/* Calculation Summary Card */}
                 <div className="p-4 rounded-2xl bg-[#EAF5FF] border border-[#D5E9FA] space-y-3">

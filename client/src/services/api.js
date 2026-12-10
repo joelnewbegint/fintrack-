@@ -9,6 +9,7 @@ import {
 } from './mockData';
 import { addToSyncQueue, clearSyncQueue as clearIdbSyncQueue } from './offlineQueue';
 import { initSyncManager, getSyncStatus, flushOfflineQueue, clearStuckSyncQueue } from './syncManager';
+import { computeBorrowerTrustScore } from '../utils/trustScore';
 
 // Local Storage helpers for offline / static mode (Firebase Hosting, Vercel, etc.)
 const STORAGE_KEYS = {
@@ -691,6 +692,98 @@ export const api = {
     };
   },
 
+  // Cross-Module Risk Radar (Loans <-> EMI + Guarantor Exposure)
+  checkRiskRadar: async (params = {}) => {
+    const result = await safeFetchJson('/api/customers/risk-radar', {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(params),
+    });
+
+    if (result.ok && result.data?.success) {
+      return result.data;
+    }
+
+    // Local fallback when offline
+    const customers = getStored(STORAGE_KEYS.CUSTOMERS, initialCustomers);
+    const loans = getStored(STORAGE_KEYS.LOANS, initialLoans);
+    const normPhone = (p) => {
+      const d = String(p || '').replace(/\D/g, '');
+      return d.length >= 10 ? d.slice(-10) : d;
+    };
+    const targetPhone = normPhone(params.phone);
+    const gPhone = normPhone(params.guarantorPhone);
+    const matchedLoans = loans.filter((l) => {
+      const st = String(l.status || '').toLowerCase();
+      if (!['active', 'overdue', 'defaulted'].includes(st)) return false;
+      const cid = String(l.customerId?._id || l.customerId || '');
+      return (
+        (params.customerId && cid === String(params.customerId)) ||
+        (targetPhone && normPhone(l.customerPhone) === targetPhone)
+      );
+    });
+    const backedCustomers = gPhone
+      ? customers.filter((c) => normPhone(c.guarantor?.phone) === gPhone && String(c._id) !== String(params.customerId || ''))
+      : [];
+    const backedIds = new Set(backedCustomers.map((c) => String(c._id)));
+    const backedLoans = loans.filter(
+      (l) =>
+        backedIds.has(String(l.customerId?._id || l.customerId || '')) &&
+        ['active', 'overdue', 'defaulted'].includes(String(l.status || '').toLowerCase())
+    );
+    const warnings = [];
+    const overdueCount = matchedLoans.filter((l) => ['overdue', 'defaulted'].includes(l.status)).length;
+    if (overdueCount > 0) {
+      warnings.push({
+        code: 'SAME_MODULE_OVERDUE',
+        severity: 'critical',
+        title: `${overdueCount} Overdue account(s) already active`,
+        titleTa: `ஏற்கனவே ${overdueCount} கடன் நிலுவையில் உள்ளது`,
+        detail: `Outstanding ₹${matchedLoans.reduce((s, l) => s + (Number(l.remainingBalance) || 0), 0).toLocaleString('en-IN')}`,
+      });
+    }
+    if (backedLoans.length >= 2) {
+      warnings.push({
+        code: 'GUARANTOR_OVERLOADED',
+        severity: 'high',
+        title: `Guarantor already backs ${backedLoans.length} active loan(s)`,
+        titleTa: `உத்தரவாததாரர் ஏற்கனவே ${backedLoans.length} கடன்களுக்கு பொறுப்பேற்றுள்ளார்`,
+        detail: `Exposure ₹${backedLoans.reduce((s, l) => s + (Number(l.remainingBalance) || 0), 0).toLocaleString('en-IN')}`,
+      });
+    }
+    return {
+      success: true,
+      riskLevel: warnings.some((w) => w.severity === 'critical') ? 'critical' : warnings.length > 0 ? 'high' : 'low',
+      warnings,
+      borrowerExposure: {
+        loansActiveCount: matchedLoans.length,
+        loansOverdueCount: overdueCount,
+        loansOutstanding: matchedLoans.reduce((s, l) => s + (Number(l.remainingBalance) || 0), 0),
+        emiActiveCount: 0,
+        emiOverdueCount: 0,
+        emiOutstanding: 0,
+        totalOutstanding: matchedLoans.reduce((s, l) => s + (Number(l.remainingBalance) || 0), 0),
+        matchedAccounts: matchedLoans.map((l) => ({
+          module: 'loans',
+          refNo: l.loanNo,
+          customerName: l.customerName,
+          subLabel: l.financeType,
+          remainingBalance: Number(l.remainingBalance) || 0,
+          status: l.status,
+        })),
+      },
+      guarantorExposure: {
+        guarantorPhone: gPhone,
+        backedBorrowersCount: backedCustomers.length,
+        activeGuaranteedLoans: backedLoans.length,
+        overdueGuaranteedLoans: backedLoans.filter((l) => l.status === 'overdue').length,
+        totalGuaranteedExposure: backedLoans.reduce((s, l) => s + (Number(l.remainingBalance) || 0), 0),
+        isGuarantorSelfOverdue: false,
+        backedAccounts: [],
+      },
+    };
+  },
+
   // Customers
   getCustomers: async (params = {}) => {
     const query = new URLSearchParams(params).toString();
@@ -718,6 +811,7 @@ export const api = {
 
       const applyToBucket = (bucket) => {
         bucket.totalLoansCount += 1;
+        bucket.loans.push(loan);
         const status = loan.status;
         const rem = Number(loan.remainingBalance != null ? loan.remainingBalance : loan.balanceAmount) || 0;
         if (status === 'active' || status === 'overdue' || rem > 0) {
@@ -732,14 +826,14 @@ export const api = {
 
       if (cid) {
         if (!loanMap[cid]) {
-          loanMap[cid] = { activeLoanCount: 0, totalOutstanding: 0, totalLoansCount: 0, types: [] };
+          loanMap[cid] = { activeLoanCount: 0, totalOutstanding: 0, totalLoansCount: 0, types: [], loans: [] };
         }
         applyToBucket(loanMap[cid]);
       } else if (pClean && nClean) {
         // Fallback ONLY for loans without a customerId
         const key = `${pClean}_${nClean}`;
         if (!unlinkedLoanMap[key]) {
-          unlinkedLoanMap[key] = { activeLoanCount: 0, totalOutstanding: 0, totalLoansCount: 0, types: [] };
+          unlinkedLoanMap[key] = { activeLoanCount: 0, totalOutstanding: 0, totalLoansCount: 0, types: [], loans: [] };
         }
         applyToBucket(unlinkedLoanMap[key]);
       }
@@ -760,11 +854,16 @@ export const api = {
         totalOutstanding: 0,
         totalLoansCount: 0,
         types: [],
+        loans: [],
       };
+
+      const { loans: custLoans, ...summaryStats } = stats;
+      const trustScore = computeBorrowerTrustScore({ loans: custLoans || [] });
 
       return {
         ...c,
-        ...stats,
+        ...summaryStats,
+        trustScore,
       };
     });
 
@@ -1305,6 +1404,223 @@ export const api = {
     });
 
     return { success: true, loan: newLoan, isOffline: true };
+  },
+
+  renewLoan: async (loanId, renewalData) => {
+    const result = await safeFetchJson(`/api/loans/${loanId}/renew`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(renewalData),
+    });
+
+    if (result.ok && result.data) {
+      const loans = getStored(STORAGE_KEYS.LOANS, initialLoans);
+      const oldIdx = loans.findIndex(
+        (l) => String(l._id) === String(loanId) || String(l.clientId) === String(loanId) || String(l.loanNo) === String(loanId)
+      );
+      if (oldIdx !== -1 && result.data.oldLoan) {
+        loans[oldIdx] = result.data.oldLoan;
+      }
+      if (result.data.newLoan) {
+        loans.unshift(result.data.newLoan);
+      }
+      setStored(STORAGE_KEYS.LOANS, loans);
+      if (result.data.settlementPayment) {
+        const payments = getStored(STORAGE_KEYS.PAYMENTS, initialPayments);
+        payments.unshift(result.data.settlementPayment);
+        setStored(STORAGE_KEYS.PAYMENTS, payments);
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('fintrack:data-updated'));
+      }
+      return result.data;
+    }
+
+    if (result.error && !result.isHtml) {
+      throw new Error(result.error);
+    }
+
+    throw new Error('Loan renewal requires server connection or could not reach API.');
+  },
+
+  getBeatSheet: async (params = {}) => {
+    const query = new URLSearchParams(params).toString();
+    const result = await safeFetchJson(`/api/loans/beat-sheet?${query}`, { headers: getHeaders() });
+    if (result.ok && result.data?.success) {
+      return result.data;
+    }
+
+    // Local fallback using cached loans
+    const loans = getStored(STORAGE_KEYS.LOANS, initialLoans);
+    const todayStr = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+
+    const stops = [];
+    const areaMap = new Map();
+    for (const loan of loans) {
+      if (!['active', 'overdue'].includes(String(loan.status || '').toLowerCase()) || (Number(loan.remainingBalance) || 0) <= 0) {
+        continue;
+      }
+      const custArea = (loan.customerId?.area || loan.customerArea || 'General').trim() || 'General';
+      if (params.area && params.area !== 'all' && custArea !== params.area) continue;
+      if (params.financeType && params.financeType !== 'all' && loan.financeType !== params.financeType) continue;
+
+      const schedule = Array.isArray(loan.schedule) ? loan.schedule : [];
+      let dueTodayAmount = 0;
+      let overdueAmount = 0;
+      let overdueCount = 0;
+      let nextDueInst = null;
+      for (const inst of schedule) {
+        if (['paid', 'holiday', 'leave', 'missed'].includes(inst.status)) continue;
+        const dStr = (inst.rescheduled_due_date || inst.dueDate || '').slice(0, 10);
+        const pending = Math.max(0, (Number(inst.amount) || 0) - (Number(inst.paidAmount) || 0));
+        if (!nextDueInst) nextDueInst = inst;
+        if (dStr && dStr < todayStr) {
+          overdueAmount += pending;
+          overdueCount += 1;
+        } else if (dStr === todayStr) {
+          dueTodayAmount += pending;
+        }
+      }
+
+      const logs = Array.isArray(loan.fieldLogs) ? loan.fieldLogs : [];
+      const todayLog = logs.find((l) => l.date === todayStr) || null;
+      const latestPromise = [...logs].reverse().find((l) => l.status === 'promised' && l.promisedDate);
+      const isPromisedDueToday = Boolean(latestPromise) && latestPromise.promisedDate <= todayStr && todayLog?.status !== 'collected';
+      if (dueTodayAmount === 0 && overdueAmount === 0 && !isPromisedDueToday && !todayLog) continue;
+
+      const beatStatus = todayLog?.status || (isPromisedDueToday ? 'ptp_due' : 'pending');
+      const expectedAmount = dueTodayAmount + overdueAmount;
+      stops.push({
+        loanId: loan._id,
+        loanNo: loan.loanNo,
+        financeType: loan.financeType,
+        customerId: loan.customerId?._id || loan.customerId,
+        customerName: loan.customerId?.name || loan.customerName || 'Borrower',
+        customerPhone: loan.customerId?.phone || loan.customerPhone || '',
+        customerArea: custArea,
+        customerAddress: loan.customerId?.address || '',
+        borrowerPhoto: loan.borrowerPhoto || loan.customerId?.photoUrl || '',
+        installmentAmount: Number(loan.installmentAmount) || 0,
+        remainingBalance: Number(loan.remainingBalance) || 0,
+        dueTodayAmount,
+        overdueAmount,
+        overdueCount,
+        expectedAmount,
+        paidTodayAmount: 0,
+        nextInstallmentNo: nextDueInst?.installmentNo || null,
+        beatStatus,
+        todayLog,
+        latestPromise,
+        isPromisedDueToday,
+        loanRef: loan,
+      });
+
+      if (!areaMap.has(custArea)) {
+        areaMap.set(custArea, {
+          area: custArea,
+          totalStops: 0,
+          visitedStops: 0,
+          collectedStops: 0,
+          promisedStops: 0,
+          shopClosedStops: 0,
+          notReachableStops: 0,
+          pendingStops: 0,
+          expectedAmount: 0,
+          collectedAmountToday: 0,
+        });
+      }
+      const b = areaMap.get(custArea);
+      b.totalStops += 1;
+      b.expectedAmount += expectedAmount;
+      if (beatStatus === 'collected') { b.collectedStops += 1; b.visitedStops += 1; }
+      else if (beatStatus === 'promised') { b.promisedStops += 1; b.visitedStops += 1; }
+      else if (beatStatus === 'shop_closed') { b.shopClosedStops += 1; b.visitedStops += 1; }
+      else if (beatStatus === 'not_reachable') { b.notReachableStops += 1; b.visitedStops += 1; }
+      else b.pendingStops += 1;
+    }
+
+    const areaStats = Array.from(areaMap.values()).map((a) => ({
+      ...a,
+      completionPercent: a.totalStops > 0 ? Math.round((a.visitedStops / a.totalStops) * 100) : 0,
+    }));
+    const todayPromises = stops.filter((s) => s.isPromisedDueToday || (s.todayLog?.status === 'promised' && s.todayLog?.promisedDate === todayStr));
+    const visitedCount = stops.filter((s) => !['pending', 'ptp_due'].includes(s.beatStatus)).length;
+
+    return {
+      success: true,
+      summary: {
+        date: todayStr,
+        totalStops: stops.length,
+        visitedStops: visitedCount,
+        collectedStops: stops.filter((s) => s.beatStatus === 'collected').length,
+        promisedStops: stops.filter((s) => s.beatStatus === 'promised').length,
+        ptpDueTodayCount: todayPromises.length,
+        shopClosedStops: stops.filter((s) => s.beatStatus === 'shop_closed').length,
+        notReachableStops: stops.filter((s) => s.beatStatus === 'not_reachable').length,
+        pendingStops: stops.length - visitedCount,
+        totalExpectedAmount: stops.reduce((s, x) => s + x.expectedAmount, 0),
+        totalCollectedToday: 0,
+        completionPercent: stops.length > 0 ? Math.round((visitedCount / stops.length) * 100) : 0,
+      },
+      areaStats,
+      todayPromises,
+      stops,
+      isOffline: true,
+    };
+  },
+
+  logFieldVisit: async (loanId, data) => {
+    const result = await safeFetchJson(`/api/loans/${loanId}/field-log`, {
+      method: 'POST',
+      headers: getHeaders(),
+      body: JSON.stringify(data),
+    });
+
+    if (result.ok && result.data?.success) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('fintrack:data-updated'));
+      }
+      return result.data;
+    }
+
+    if (result.error && !result.isHtml) {
+      throw new Error(result.error);
+    }
+
+    // Local cache fallback + offline sync queue
+    const loans = getStored(STORAGE_KEYS.LOANS, initialLoans);
+    const todayStr = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    const idx = loans.findIndex((l) => String(l._id) === String(loanId) || String(l.loanNo) === String(loanId));
+    const newLog = {
+      date: todayStr,
+      status: data.status,
+      promisedDate: data.status === 'promised' ? data.promisedDate || '' : '',
+      promisedTime: data.status === 'promised' ? data.promisedTime || '' : '',
+      note: data.note || '',
+      createdAt: new Date().toISOString(),
+    };
+    if (idx !== -1) {
+      const prevLogs = Array.isArray(loans[idx].fieldLogs) ? loans[idx].fieldLogs : [];
+      loans[idx].fieldLogs = [...prevLogs.filter((e) => e.date !== todayStr), newLog];
+      setStored(STORAGE_KEYS.LOANS, loans);
+    }
+    await addToSyncQueue({
+      endpoint: `/api/loans/${loanId}/field-log`,
+      method: 'POST',
+      data,
+      clientId: `flog_${loanId}_${Date.now()}`,
+    });
+    return { success: true, fieldLog: newLog, isOffline: true };
   },
 
   updateLoan: async (id, loanData) => {

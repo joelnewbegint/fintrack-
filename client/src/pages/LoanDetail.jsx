@@ -14,7 +14,10 @@ import WhatsAppPaymentHistoryModal from '../components/common/WhatsAppPaymentHis
 import WhatsAppHubModal from '../components/common/WhatsAppHubModal';
 import LoanApplicationFormModal from '../components/common/LoanApplicationFormModal';
 import EditLoanModal from '../components/common/EditLoanModal';
+import RenewLoanModal from '../components/common/RenewLoanModal';
 import LoanEvidenceSection from '../components/loans/LoanEvidenceSection';
+import TrustScoreBadge from '../components/common/TrustScoreBadge';
+import { computeBorrowerTrustScore } from '../utils/trustScore';
 import { FEATURES } from '../config/featureFlags';
 import { downloadLoanAgreementPDF } from '../utils/loanAgreementPdf';
 import {
@@ -48,13 +51,14 @@ import {
   CalendarX2,
 } from 'lucide-react';
 
-export const LoanDetail = ({ loanId, onBack }) => {
-  const { t } = useLanguage();
+export const LoanDetail = ({ loanId, onBack, onSelectLoan }) => {
+  const { t, lang } = useLanguage();
   const { isMobile } = useDeviceMode();
   const { user, isOwner } = useAuth();
 
   const [loan, setLoan] = useState(null);
   const [payments, setPayments] = useState([]);
+  const [trustScore, setTrustScore] = useState(null);
   const [loading, setLoading] = useState(true);
 
   // Modals state
@@ -65,6 +69,7 @@ export const LoanDetail = ({ loanId, onBack }) => {
   const [showPaymentHistoryModal, setShowPaymentHistoryModal] = useState(false);
   const [showLoanFormModal, setShowLoanFormModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
+  const [showRenewModal, setShowRenewModal] = useState(false);
 
   // Download History Dropdown state
   const [showDownloadDropdown, setShowDownloadDropdown] = useState(false);
@@ -131,6 +136,10 @@ export const LoanDetail = ({ loanId, onBack }) => {
       if (res.success && res.loan) {
         setLoan(res.loan);
         setPayments(res.payments || []);
+        setTrustScore(
+          res.trustScore ||
+            computeBorrowerTrustScore({ loans: [res.loan], payments: res.payments || [] })
+        );
       }
     } catch (err) {
       console.error('Failed to fetch loan details:', err);
@@ -1187,6 +1196,15 @@ export const LoanDetail = ({ loanId, onBack }) => {
                     OVERDUE {overdueCount}
                   </span>
                 )}
+
+                {trustScore && (
+                  <TrustScoreBadge
+                    trustScore={trustScore}
+                    lang={lang}
+                    showLimit={true}
+                    compact={true}
+                  />
+                )}
               </div>
 
               {/* Info Line: Loan #, Phone, Per Inst, Total Dues */}
@@ -1360,6 +1378,23 @@ export const LoanDetail = ({ loanId, onBack }) => {
 
           {/* Right: Square Icon Buttons & More Menu */}
           <div className="flex items-center space-x-1.5 shrink-0">
+            {/* Renew / Top-Up (Owner only, active/overdue with balance) */}
+            {isOwner && Number(loan.remainingBalance) > 0 && !['completed', 'closed'].includes(String(loan.status || '').toLowerCase()) && (
+              <button
+                type="button"
+                onClick={() => setShowRenewModal(true)}
+                title="1-Tap Top-Up & Loan Renewal / கடன் புதுப்பிப்பு"
+                className={`h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl border text-xs font-black flex items-center space-x-1.5 shrink-0 shadow-2xs transition active:scale-95 ${
+                  trustScore?.renewalEligible
+                    ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white border-emerald-500 hover:opacity-95'
+                    : 'bg-white dark:bg-slate-800 border-[#D5E9FA] dark:border-slate-700 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-slate-700'
+                }`}
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{lang === 'ta' ? 'புதுப்பி' : 'Renew'}</span>
+              </button>
+            )}
+
             {/* WhatsApp Hub */}
             <button
               type="button"
@@ -3048,6 +3083,25 @@ export const LoanDetail = ({ loanId, onBack }) => {
           onClose={() => setPayModalItem(null)}
           onSuccess={() => {
             fetchLoanData();
+          }}
+        />
+      )}
+
+      {showRenewModal && (
+        <RenewLoanModal
+          loan={loan}
+          trustScore={trustScore}
+          onClose={() => setShowRenewModal(false)}
+          onSuccess={(res) => {
+            setShowRenewModal(false);
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('fintrack:data-updated'));
+            }
+            if (res?.newLoan?._id && onSelectLoan) {
+              onSelectLoan(res.newLoan._id);
+            } else {
+              fetchLoanData();
+            }
           }}
         />
       )}

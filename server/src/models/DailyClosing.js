@@ -58,6 +58,20 @@ const dailyClosingSchema = new mongoose.Schema(
       type: String,
       default: '',
     },
+    agentBags: [
+      {
+        agentId: { type: String, default: '' },
+        agentName: { type: String, default: 'Staff' },
+        cashAmount: { type: Number, default: 0 },
+        upiAmount: { type: Number, default: 0 },
+        totalAmount: { type: Number, default: 0 },
+        receiptsCount: { type: Number, default: 0 },
+        visitedCount: { type: Number, default: 0 },
+        promisedCount: { type: Number, default: 0 },
+        shopClosedCount: { type: Number, default: 0 },
+        submittedAt: { type: Date, default: Date.now },
+      },
+    ],
   },
   {
     timestamps: true,

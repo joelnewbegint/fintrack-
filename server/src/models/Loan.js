@@ -204,6 +204,42 @@ const loanSchema = new mongoose.Schema(
         },
       },
     ],
+    fieldLogs: [
+      {
+        date: {
+          type: String, // IST 'YYYY-MM-DD'
+        },
+        status: {
+          type: String,
+          enum: ['promised', 'shop_closed', 'not_reachable', 'collected', 'visited'],
+          required: true,
+        },
+        promisedDate: {
+          type: String,
+          default: '',
+        },
+        promisedTime: {
+          type: String,
+          default: '',
+        },
+        note: {
+          type: String,
+          default: '',
+        },
+        loggedBy: {
+          type: mongoose.Schema.Types.Mixed,
+          default: 'owner',
+        },
+        loggedByName: {
+          type: String,
+          default: '',
+        },
+        createdAt: {
+          type: Date,
+          default: Date.now,
+        },
+      },
+    ],
     notes: {
       type: String,
       default: '',
@@ -211,6 +247,24 @@ const loanSchema = new mongoose.Schema(
     closedAt: {
       type: Date,
       default: null,
+    },
+    renewedFromLoanId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Loan',
+      default: null,
+    },
+    renewedToLoanId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Loan',
+      default: null,
+    },
+    renewalRebate: {
+      type: Number,
+      default: 0,
+    },
+    renewalSettledBalance: {
+      type: Number,
+      default: 0,
     },
   },
   {

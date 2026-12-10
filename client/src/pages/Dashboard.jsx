@@ -63,6 +63,7 @@ import {
   Pencil,
   RotateCcw,
   X,
+  Route,
 } from 'lucide-react';
 
 const LiveClockGreeting = React.memo(({ lang }) => {
@@ -789,6 +790,17 @@ export const Dashboard = ({
               <span>Completed ({completedTodayList.length})</span>
             </button>
           </div>
+          {onNavigateTab && (
+            <button
+              type="button"
+              onClick={() => onNavigateTab('beatSheet')}
+              className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#0878D1] to-emerald-600 text-white text-[11px] font-black shadow-xs hover:opacity-95 active:scale-95 transition"
+            >
+              <Route className="w-3.5 h-3.5" />
+              <span>{lang === 'ta' ? 'வசூல் பீட் & உறுதிப் பட்டியல் திற' : 'Open Vasool Beat Sheet & PTP'}</span>
+              <ArrowRight className="w-3 h-3" />
+            </button>
+          )}
           <p className="text-[11px] text-[#647C95] mt-1.5">
             {panelTab === 'pending'
               ? 'Collections to be collected. Disappears automatically once paid.'

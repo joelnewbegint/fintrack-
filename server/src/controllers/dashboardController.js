@@ -4,6 +4,7 @@ import Payment from '../models/Payment.js';
 import Customer from '../models/Customer.js';
 import Expense from '../models/Expense.js';
 import Investment from '../models/Investment.js';
+import EMILoan from '../models/EMILoan.js';
 import {
   getEffectiveDueDate,
   getISTDateStr,
@@ -357,7 +358,7 @@ export const getDashboardStats = async (req, res, next) => {
       ...(Object.keys(clientFilter).length > 0 ? clientFilter : {}),
     };
     const activeLoans = await Loan.find(activeLoanQuery)
-      .select('loanNo customerId customerName customerPhone customerArea financeType principal totalPayable totalCollected remainingBalance duration schedule status updatedAt')
+      .select('loanNo customerId customerName customerPhone customerArea financeType principal totalPayable totalCollected remainingBalance duration schedule fieldLogs status updatedAt')
       .populate('customerId', 'name phone area photoUrl')
       .lean();
 
@@ -367,8 +368,19 @@ export const getDashboardStats = async (req, res, next) => {
     let overdueInstallmentCount = 0;
     let nextCollection = null;
 
+    const day7Str = getISTDateStr(new Date(startOfToday.getTime() + 7 * 24 * 60 * 60 * 1000));
+    const day30Str = getISTDateStr(new Date(startOfToday.getTime() + 30 * 24 * 60 * 60 * 1000));
+    let loanInflows7d = 0;
+    let loanInflows30d = 0;
+
     activeLoans.forEach((loan) => {
       let loanHasOverdueInst = false;
+      const logs = Array.isArray(loan.fieldLogs) ? loan.fieldLogs : [];
+      const todayFieldLog =
+        logs.find((l) => l.date === todayStr) ||
+        logs.find((l) => l.status === 'promised' && l.promisedDate && l.promisedDate >= todayStr) ||
+        null;
+
       // Find installments due today or overdue using rescheduled_due_date when present; ignore holiday/leave
       loan.schedule.forEach((inst) => {
         if (!isInstallmentPayable(inst)) return;
@@ -379,6 +391,13 @@ export const getDashboardStats = async (req, res, next) => {
         const isDueToday = dueStr === todayStr;
         const isOverdue = dueStr < todayStr;
         const pendingAmt = Math.max(0, (Number(inst.amount) || 0) - (Number(inst.paidAmount) || 0));
+
+        if (!isClient && pendingAmt > 0 && dueStr >= todayStr && dueStr <= day30Str) {
+          loanInflows30d += pendingAmt;
+          if (dueStr <= day7Str) {
+            loanInflows7d += pendingAmt;
+          }
+        }
 
         if (!isOverdue && pendingAmt > 0) {
           if (!nextCollection || dueDate.getTime() < new Date(nextCollection.dueDate).getTime()) {
@@ -406,9 +425,9 @@ export const getDashboardStats = async (req, res, next) => {
               loanId: loan._id,
               loanNo: loan.loanNo,
               customerId: loan.customerId?._id,
-              customerName: loan.customerId?.name || 'Unknown',
-              customerPhone: loan.customerId?.phone || '',
-              customerArea: loan.customerId?.area || '',
+              customerName: loan.customerId?.name || loan.customerName || 'Unknown',
+              customerPhone: loan.customerId?.phone || loan.customerPhone || '',
+              customerArea: loan.customerId?.area || loan.customerArea || 'General',
               photoUrl: loan.customerId?.photoUrl || '',
               financeType: loan.financeType,
               principal: loan.principal,
@@ -425,6 +444,7 @@ export const getDashboardStats = async (req, res, next) => {
               rescheduledDueDate: inst.rescheduled_due_date || null,
               isOverdue,
               status: inst.status,
+              todayFieldLog,
             });
           }
       });
@@ -699,6 +719,60 @@ export const getDashboardStats = async (req, res, next) => {
           activeWorkingCapital + Number(totalStats.totalCollected || 0) - (totalPrincipalLent + Number(totalExpenses || 0))
         );
 
+    // 11. "Safe to Lend Today" & Break-Even Runway (combines Investment, Expense, Loan & EMILoan inflows)
+    let emiInflows7d = 0;
+    let emiInflows30d = 0;
+    if (!isClient) {
+      const activeEmiLoans = await EMILoan.find({ status: { $in: ['active', 'overdue'] } })
+        .select('schedule.dueDate schedule.amount schedule.paidAmount schedule.status')
+        .lean();
+      for (const emiLoan of activeEmiLoans) {
+        for (const inst of emiLoan.schedule || []) {
+          if (inst.status === 'paid') continue;
+          const dueStr = getISTDateStr(inst.dueDate);
+          const pendingAmt = Math.max(0, (Number(inst.amount) || 0) - (Number(inst.paidAmount) || 0));
+          if (pendingAmt > 0 && dueStr && dueStr >= todayStr && dueStr <= day30Str) {
+            emiInflows30d += pendingAmt;
+            if (dueStr <= day7Str) {
+              emiInflows7d += pendingAmt;
+            }
+          }
+        }
+      }
+    }
+
+    const totalExpenses30d = (dailyExpensesAgg || []).reduce((sum, e) => sum + (Number(e.total) || 0), 0);
+    const avgDailyExpense = Math.round(totalExpenses30d / 30);
+    const reserveBuffer7d = avgDailyExpense * 7;
+    const liquidPool = isClient ? 0 : availableInvestment + netHandCash;
+    const safeToLendToday = isClient ? 0 : Math.max(0, liquidPool - reserveBuffer7d);
+    const scheduledInflows7d = loanInflows7d + emiInflows7d;
+    const scheduledInflows30d = loanInflows30d + emiInflows30d;
+    const runwayDays = isClient
+      ? 0
+      : avgDailyExpense > 0
+      ? Math.min(365, Math.round((liquidPool + scheduledInflows30d) / avgDailyExpense))
+      : 365;
+
+    const lendingRunway = isClient
+      ? null
+      : {
+          safeToLendToday,
+          liquidPool,
+          availableInvestment,
+          netHandCash,
+          scheduledInflows7d,
+          scheduledInflows30d,
+          loanInflows7d,
+          loanInflows30d,
+          emiInflows7d,
+          emiInflows30d,
+          totalExpenses30d,
+          avgDailyExpense,
+          reserveBuffer7d,
+          runwayDays,
+        };
+
     res.status(200).json({
       success: true,
       cards: {
@@ -759,6 +833,7 @@ export const getDashboardStats = async (req, res, next) => {
         byCategory: expenseByCategory,
         items: allExpensesList || [],
       },
+      lendingRunway,
     });
   } catch (error) {
     next(error);

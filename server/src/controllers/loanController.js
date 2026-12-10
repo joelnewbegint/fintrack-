@@ -11,8 +11,10 @@ import {
   getISTDateStr,
   getScheduleMaxDueDate,
   isInstallmentOverdue,
+  isInstallmentPayable,
   normalizeDateMidnightUTC,
 } from '../utils/installmentHelpers.js';
+import { computeBorrowerTrustScore } from '../utils/trustScore.js';
 
 export const createLoan = async (req, res, next) => {
   try {
@@ -751,10 +753,24 @@ export const getLoanById = async (req, res, next) => {
       .populate('collectedBy', 'name role')
       .sort({ date: -1 });
 
+    // Compute Borrower Trust Score across all historical loans for this borrower
+    const custIdRef = loan.customerId?._id || loan.customerId;
+    const borrowerLoanFilter = [];
+    if (custIdRef) borrowerLoanFilter.push({ customerId: custIdRef });
+    if (loan.customerPhone) borrowerLoanFilter.push({ customerPhone: loan.customerPhone });
+    const borrowerLoans =
+      borrowerLoanFilter.length > 0
+        ? await Loan.find({ $or: borrowerLoanFilter })
+            .select('principal remainingBalance totalPayable status totalPenalties schedule.status schedule.dueDate schedule.rescheduled_due_date')
+            .lean()
+        : [loan];
+    const trustScore = computeBorrowerTrustScore({ loans: borrowerLoans, payments });
+
     res.status(200).json({
       success: true,
       loan,
       payments,
+      trustScore,
     });
   } catch (error) {
     next(error);
@@ -2303,6 +2319,21 @@ export const recordInstallmentAction = async (req, res, next) => {
       loan.status = computeLoanStatusFromSchedule(loan);
     }
 
+    // Sync today's Beat Sheet field log as collected
+    const logTodayStr = getISTDateStr(new Date());
+    if (!Array.isArray(loan.fieldLogs)) loan.fieldLogs = [];
+    loan.fieldLogs = loan.fieldLogs.filter((entry) => entry.date !== logTodayStr);
+    loan.fieldLogs.push({
+      date: logTodayStr,
+      status: 'collected',
+      promisedDate: '',
+      promisedTime: '',
+      note: `Collected ₹${payNum} (${mode || 'cash'})`,
+      loggedBy: req.user?._id || 'owner',
+      loggedByName: req.user?.name || 'Staff',
+      createdAt: new Date(),
+    });
+
     loan.markModified('schedule');
     await loan.save();
 
@@ -2330,6 +2361,530 @@ export const recordInstallmentAction = async (req, res, next) => {
       message: 'Saved / சேமிக்கப்பட்டது',
       loan,
       payments: createdPayments,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const logFieldVisit = async (req, res, next) => {
+  try {
+    if (req.user?.role === 'client') {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied: Clients cannot log field visits.',
+      });
+    }
+
+    const id = req.params.id;
+    const isObjId = mongoose.Types.ObjectId.isValid(id);
+    const query = isObjId ? { _id: id } : { $or: [{ clientId: id }, { loanNo: id }] };
+    const loan = await Loan.findOne(query);
+
+    if (!loan) {
+      return res.status(404).json({ success: false, message: 'Loan not found' });
+    }
+
+    const isLoanAgent =
+      req.user?.isLoanAgent || req.user?.role === 'loan_agent' || req.user?.role === 'agent';
+    if (
+      isLoanAgent &&
+      Array.isArray(req.user.assignedAreas) &&
+      req.user.assignedAreas.length > 0 &&
+      loan.customerArea &&
+      !req.user.assignedAreas.includes(loan.customerArea)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Access denied: Loan is outside your assigned areas.',
+      });
+    }
+
+    const { status, promisedDate = '', promisedTime = '', note = '' } = req.body || {};
+    if (!['promised', 'shop_closed', 'not_reachable', 'collected', 'visited'].includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'status must be promised, shop_closed, not_reachable, collected, or visited',
+      });
+    }
+
+    if (status === 'promised' && !/^\d{4}-\d{2}-\d{2}$/.test(String(promisedDate).trim())) {
+      return res.status(400).json({
+        success: false,
+        message: 'promisedDate (YYYY-MM-DD) is required when status is promised',
+      });
+    }
+
+    const todayStr = getISTDateStr(new Date());
+    if (!Array.isArray(loan.fieldLogs)) loan.fieldLogs = [];
+
+    // Replace any existing log for today so repeat taps update cleanly
+    loan.fieldLogs = loan.fieldLogs.filter((entry) => entry.date !== todayStr);
+    const newLog = {
+      date: todayStr,
+      status,
+      promisedDate: status === 'promised' ? String(promisedDate).trim() : '',
+      promisedTime: status === 'promised' ? String(promisedTime || '').trim().slice(0, 20) : '',
+      note: String(note || '').trim().slice(0, 300),
+      loggedBy: req.user?._id || 'owner',
+      loggedByName: req.user?.name || 'Staff',
+      createdAt: new Date(),
+    };
+    loan.fieldLogs.push(newLog);
+    await loan.save();
+
+    res.status(200).json({
+      success: true,
+      message: status === 'promised' ? `Promised on ${newLog.promisedDate}` : 'Field visit logged',
+      fieldLog: newLog,
+      loanId: loan._id,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Vasool Beat Sheet & Promise-to-Pay (PTP) Tracker
+ * Groups today's dues and promised borrowers by area, with live Field Progress stats.
+ */
+export const getBeatSheet = async (req, res, next) => {
+  try {
+    const todayStr = getISTDateStr(new Date());
+    const { area = 'all', financeType = 'all' } = req.query || {};
+
+    const conditions = [
+      { status: { $in: ['active', 'overdue'] } },
+      { remainingBalance: { $gt: 0 } },
+    ];
+
+    const isLoanAgent =
+      req.user?.isLoanAgent || req.user?.role === 'loan_agent' || req.user?.role === 'agent';
+    if (isLoanAgent && Array.isArray(req.user.assignedAreas) && req.user.assignedAreas.length > 0) {
+      conditions.push({ customerArea: { $in: req.user.assignedAreas } });
+    }
+    if (area && area !== 'all') {
+      conditions.push({ customerArea: area });
+    }
+    if (financeType && financeType !== 'all') {
+      conditions.push({ financeType });
+    }
+
+    const loans = await Loan.find({ $and: conditions })
+      .populate('customerId', 'name phone area address photoUrl')
+      .sort({ customerArea: 1, customerName: 1 })
+      .lean();
+
+    const stops = [];
+    const areaMap = new Map();
+
+    for (const loan of loans) {
+      const custName = loan.customerId?.name || loan.customerName || 'Borrower';
+      const custPhone = loan.customerId?.phone || loan.customerPhone || '';
+      const custArea = (loan.customerId?.area || loan.customerArea || 'General').trim() || 'General';
+      const custAddress = loan.customerId?.address || '';
+      const custPhoto = loan.borrowerPhoto || loan.customerId?.photoUrl || '';
+
+      const schedule = Array.isArray(loan.schedule) ? loan.schedule : [];
+      let dueTodayAmount = 0;
+      let overdueAmount = 0;
+      let overdueCount = 0;
+      let nextDueInst = null;
+      let paidTodayAmount = 0;
+
+      for (const inst of schedule) {
+        const effDate = getEffectiveDueDate(inst);
+        const effStr = effDate ? getISTDateStr(effDate) : '';
+        if (inst.status === 'paid' && inst.paidDate && getISTDateStr(inst.paidDate) === todayStr) {
+          paidTodayAmount += Number(inst.paidAmount || inst.amount) || 0;
+        }
+        if (isInstallmentPayable(inst)) {
+          const pendingAmt = Math.max(0, (Number(inst.amount) || 0) - (Number(inst.paidAmount) || 0));
+          if (!nextDueInst) nextDueInst = inst;
+          if (effStr && effStr < todayStr) {
+            overdueAmount += pendingAmt;
+            overdueCount += 1;
+          } else if (effStr === todayStr) {
+            dueTodayAmount += pendingAmt;
+          }
+        }
+      }
+
+      const logs = Array.isArray(loan.fieldLogs) ? loan.fieldLogs : [];
+      const todayLog = logs.find((l) => l.date === todayStr) || null;
+      const latestPromise = [...logs]
+        .reverse()
+        .find((l) => l.status === 'promised' && l.promisedDate);
+
+      const isPromisedDueToday =
+        Boolean(latestPromise) &&
+        latestPromise.promisedDate <= todayStr &&
+        todayLog?.status !== 'collected';
+
+      const isDueOrOverdue = dueTodayAmount > 0 || overdueAmount > 0;
+      const wasLoggedToday = Boolean(todayLog) || paidTodayAmount > 0;
+
+      if (!isDueOrOverdue && !isPromisedDueToday && !wasLoggedToday) {
+        continue;
+      }
+
+      let beatStatus = 'pending';
+      if (todayLog?.status === 'collected' || (paidTodayAmount > 0 && dueTodayAmount === 0)) {
+        beatStatus = 'collected';
+      } else if (todayLog?.status && ['promised', 'shop_closed', 'not_reachable', 'visited'].includes(todayLog.status)) {
+        beatStatus = todayLog.status;
+      } else if (isPromisedDueToday) {
+        beatStatus = 'ptp_due';
+      }
+
+      const expectedAmount = Math.max(
+        dueTodayAmount + overdueAmount,
+        isPromisedDueToday ? Number(loan.installmentAmount) || 0 : 0
+      );
+
+      const stop = {
+        loanId: loan._id,
+        loanNo: loan.loanNo,
+        financeType: loan.financeType,
+        customerId: loan.customerId?._id || loan.customerId,
+        customerName: custName,
+        customerPhone: custPhone,
+        customerArea: custArea,
+        customerAddress: custAddress,
+        borrowerPhoto: custPhoto,
+        installmentAmount: Number(loan.installmentAmount) || 0,
+        remainingBalance: Number(loan.remainingBalance) || 0,
+        dueTodayAmount,
+        overdueAmount,
+        overdueCount,
+        expectedAmount,
+        paidTodayAmount,
+        nextInstallmentNo: nextDueInst?.installmentNo || null,
+        nextDueDate: nextDueInst ? getEffectiveDueDate(nextDueInst) : null,
+        beatStatus,
+        todayLog,
+        latestPromise: latestPromise || null,
+        isPromisedDueToday,
+        loanRef: loan,
+      };
+
+      stops.push(stop);
+
+      if (!areaMap.has(custArea)) {
+        areaMap.set(custArea, {
+          area: custArea,
+          totalStops: 0,
+          visitedStops: 0,
+          collectedStops: 0,
+          promisedStops: 0,
+          shopClosedStops: 0,
+          notReachableStops: 0,
+          pendingStops: 0,
+          expectedAmount: 0,
+          collectedAmountToday: 0,
+        });
+      }
+      const bucket = areaMap.get(custArea);
+      bucket.totalStops += 1;
+      bucket.expectedAmount += expectedAmount;
+      bucket.collectedAmountToday += paidTodayAmount;
+      if (beatStatus === 'collected') {
+        bucket.collectedStops += 1;
+        bucket.visitedStops += 1;
+      } else if (beatStatus === 'promised') {
+        bucket.promisedStops += 1;
+        bucket.visitedStops += 1;
+      } else if (beatStatus === 'shop_closed') {
+        bucket.shopClosedStops += 1;
+        bucket.visitedStops += 1;
+      } else if (beatStatus === 'not_reachable') {
+        bucket.notReachableStops += 1;
+        bucket.visitedStops += 1;
+      } else if (beatStatus === 'visited') {
+        bucket.visitedStops += 1;
+      } else {
+        bucket.pendingStops += 1;
+      }
+    }
+
+    // Priority sort: PTP due today first, then overdue, then pending, then logged/collected
+    const priorityRank = (s) => {
+      if (s.beatStatus === 'ptp_due') return 0;
+      if (s.beatStatus === 'pending' && s.overdueCount > 0) return 1;
+      if (s.beatStatus === 'pending') return 2;
+      if (s.beatStatus === 'promised') return 3;
+      if (s.beatStatus === 'shop_closed' || s.beatStatus === 'not_reachable') return 4;
+      return 5;
+    };
+    stops.sort((a, b) => priorityRank(a) - priorityRank(b) || b.overdueAmount - a.overdueAmount);
+
+    const areaStats = Array.from(areaMap.values()).map((a) => ({
+      ...a,
+      completionPercent: a.totalStops > 0 ? Math.round((a.visitedStops / a.totalStops) * 100) : 0,
+    }));
+
+    const todayPromises = stops.filter(
+      (s) => s.isPromisedDueToday || (s.todayLog?.status === 'promised' && s.todayLog?.promisedDate === todayStr)
+    );
+
+    const summary = {
+      date: todayStr,
+      totalStops: stops.length,
+      visitedStops: stops.filter((s) => !['pending', 'ptp_due'].includes(s.beatStatus)).length,
+      collectedStops: stops.filter((s) => s.beatStatus === 'collected').length,
+      promisedStops: stops.filter((s) => s.beatStatus === 'promised').length,
+      ptpDueTodayCount: todayPromises.length,
+      shopClosedStops: stops.filter((s) => s.beatStatus === 'shop_closed').length,
+      notReachableStops: stops.filter((s) => s.beatStatus === 'not_reachable').length,
+      pendingStops: stops.filter((s) => ['pending', 'ptp_due'].includes(s.beatStatus)).length,
+      totalExpectedAmount: stops.reduce((sum, s) => sum + s.expectedAmount, 0),
+      totalCollectedToday: stops.reduce((sum, s) => sum + s.paidTodayAmount, 0),
+      completionPercent:
+        stops.length > 0
+          ? Math.round(
+              (stops.filter((s) => !['pending', 'ptp_due'].includes(s.beatStatus)).length / stops.length) * 100
+            )
+          : 0,
+    };
+
+    res.status(200).json({
+      success: true,
+      summary,
+      areaStats,
+      todayPromises,
+      stops,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * 1-Tap Loan Top-Up & Net-Renewal Engine
+ * Atomically settles an active/overdue loan (with optional early-closure rebate)
+ * and opens a fresh loan for the same customer.
+ */
+export const renewLoan = async (req, res, next) => {
+  try {
+    if (req.user?.role === 'client') {
+      return res.status(403).json({ success: false, message: 'Access denied.' });
+    }
+
+    const id = req.params.id;
+    const isObjId = mongoose.Types.ObjectId.isValid(id);
+    const oldLoan = await Loan.findOne(
+      isObjId ? { _id: id } : { $or: [{ clientId: id }, { loanNo: id }] }
+    );
+
+    if (!oldLoan) {
+      return res.status(404).json({ success: false, message: 'Original loan not found' });
+    }
+
+    const oldStatus = String(oldLoan.status || '').toLowerCase();
+    const oldRemainingBalance = Math.max(0, Number(oldLoan.remainingBalance) || 0);
+    if (['completed', 'closed'].includes(oldStatus) || oldRemainingBalance <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Loan is already closed or has zero remaining balance.',
+      });
+    }
+
+    const {
+      principal,
+      interestPercent,
+      chargeAmount,
+      interestType = 'deduction',
+      fundingSource = oldLoan.fundingSource || 'hand_cash',
+      financeType = oldLoan.financeType || 'daily',
+      duration,
+      startDate,
+      interestRebate = 0,
+      latePenaltyRate = oldLoan.latePenaltyRate || 0,
+      notes = '',
+    } = req.body || {};
+
+    const principalNum = Number(principal);
+    const interestPercentNum = Number(interestPercent) || 0;
+    const durationNum = Number(duration);
+    if (!principalNum || principalNum < 100 || !durationNum || durationNum < 1) {
+      return res.status(400).json({
+        success: false,
+        message: 'Valid principal (>= 100) and duration (>= 1) are required.',
+      });
+    }
+
+    const calculatedInterest = Math.round((principalNum * interestPercentNum) / 100);
+    const chargeAmountNum = chargeAmount !== undefined ? Number(chargeAmount) : calculatedInterest;
+
+    const disbursedAmount =
+      interestType === 'deduction'
+        ? Math.max(0, principalNum - chargeAmountNum)
+        : principalNum;
+
+    const totalPayable =
+      req.body.totalPayable !== undefined
+        ? Number(req.body.totalPayable)
+        : interestType === 'deduction'
+          ? principalNum
+          : principalNum + chargeAmountNum;
+
+    const installmentAmount =
+      req.body.installmentAmount !== undefined
+        ? Number(req.body.installmentAmount)
+        : Math.ceil(totalPayable / durationNum);
+
+    const rebate = Math.min(oldRemainingBalance, Math.max(0, Number(interestRebate) || 0));
+    const settlementAmount = Math.max(0, oldRemainingBalance - rebate);
+    const netCashToDisburse = disbursedAmount - settlementAmount;
+
+    if (netCashToDisburse < 0) {
+      return res.status(400).json({
+        success: false,
+        message: `New disbursed amount (₹${disbursedAmount}) must cover old loan settlement (₹${settlementAmount}). Increase principal or rebate.`,
+      });
+    }
+
+    const start = normalizeDateMidnightUTC(startDate || new Date());
+    const schedule = [];
+    let currentDueDate = new Date(start);
+
+    for (let i = 1; i <= durationNum; i++) {
+      currentDueDate = computeNextPeriodDueDate(currentDueDate, financeType);
+      let instAmount = installmentAmount;
+      if (i === durationNum) {
+        instAmount = totalPayable - installmentAmount * (durationNum - 1);
+      }
+      schedule.push({
+        installmentNo: i,
+        dueDate: new Date(currentDueDate),
+        amount: instAmount,
+        paidAmount: 0,
+        status: 'pending',
+        paidDate: null,
+      });
+    }
+
+    const endDate = schedule[schedule.length - 1].dueDate;
+    const prefix = financeType === 'daily' ? 'D' : financeType === 'weekly' ? 'W' : 'M';
+    const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+    const newLoanNo = `LN-${prefix}${new Date().getFullYear().toString().slice(-2)}-${randomSuffix}`;
+    const now = new Date();
+
+    const oldSnapshot = {
+      status: oldLoan.status,
+      remainingBalance: oldLoan.remainingBalance,
+      totalCollected: oldLoan.totalCollected,
+    };
+
+    // Create new loan first
+    const newLoan = await Loan.create({
+      clientId: `loan_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      createdBy: req.user?._id || 'owner',
+      loanNo: newLoanNo,
+      customerId: oldLoan.customerId,
+      customerName: oldLoan.customerName,
+      customerPhone: oldLoan.customerPhone,
+      customerArea: oldLoan.customerArea,
+      principal: principalNum,
+      interestPercent: interestPercentNum,
+      chargeAmount: chargeAmountNum,
+      disbursedAmount,
+      interestType,
+      fundingSource: fundingSource === 'investment' ? 'investment' : 'hand_cash',
+      financeType,
+      duration: durationNum,
+      installmentAmount,
+      totalPayable,
+      startDate: start,
+      endDate,
+      status: 'active',
+      latePenaltyRate: Number(latePenaltyRate) || 0,
+      totalCollected: 0,
+      remainingBalance: totalPayable,
+      borrowerPhoto: oldLoan.borrowerPhoto || '',
+      schedule,
+      notes: notes || `Top-Up / Renewed from ${oldLoan.loanNo} (Settled ₹${settlementAmount}, Rebate ₹${rebate})`,
+      renewedFromLoanId: oldLoan._id,
+      renewalRebate: rebate,
+      renewalSettledBalance: settlementAmount,
+    });
+
+    // Settle & close old loan
+    for (const inst of oldLoan.schedule) {
+      if (isInstallmentPayable(inst)) {
+        inst.paidAmount = inst.amount;
+        inst.status = 'paid';
+        inst.paidDate = now;
+      }
+    }
+    oldLoan.totalCollected = (Number(oldLoan.totalCollected) || 0) + settlementAmount;
+    oldLoan.remainingBalance = 0;
+    oldLoan.status = 'completed';
+    oldLoan.closedAt = now;
+    oldLoan.renewedToLoanId = newLoan._id;
+    oldLoan.renewalRebate = rebate;
+    oldLoan.renewalSettledBalance = settlementAmount;
+    oldLoan.notes = [
+      oldLoan.notes,
+      `Closed via Top-Up Renewal into ${newLoanNo} (Settled ₹${settlementAmount}, Rebate ₹${rebate})`,
+    ]
+      .filter(Boolean)
+      .join(' | ');
+    await oldLoan.save();
+
+    // Record settlement payment on old loan
+    let settlementPayment = null;
+    if (settlementAmount > 0) {
+      const receiptNo = `RCP-${new Date().getFullYear().toString().slice(-2)}-${Math.floor(100000 + Math.random() * 900000)}`;
+      settlementPayment = await Payment.create({
+        clientId: `pay_renew_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+        createdBy: req.user?._id || 'owner',
+        receiptNo,
+        loanId: oldLoan._id,
+        customerId: oldLoan.customerId,
+        amount: settlementAmount,
+        date: now,
+        mode: 'cash',
+        collectedBy: req.user?._id || 'owner',
+        notes: `Loan Renewal Settlement -> ${newLoanNo}${rebate > 0 ? ` (Rebate ₹${rebate})` : ''}`,
+        paymentType: 'Principal',
+      });
+    }
+
+    await AuditLog.create({
+      userId: req.user?._id || 'owner',
+      userName: req.user?.name || 'Owner',
+      action: 'RENEW_LOAN',
+      entity: 'Loan',
+      entityId: newLoan._id.toString(),
+      before: oldSnapshot,
+      after: {
+        oldLoanNo: oldLoan.loanNo,
+        newLoanNo: newLoan.loanNo,
+        oldRemainingBalance,
+        rebate,
+        settlementAmount,
+        newPrincipal: principalNum,
+        newDisbursed: disbursedAmount,
+        netCashToDisburse,
+      },
+    });
+
+    res.status(201).json({
+      success: true,
+      message: `Loan renewed! Net cash to disburse: ₹${netCashToDisburse}`,
+      oldLoan,
+      newLoan,
+      settlementPayment,
+      summary: {
+        oldLoanNo: oldLoan.loanNo,
+        newLoanNo: newLoan.loanNo,
+        oldRemainingBalance,
+        rebate,
+        settlementAmount,
+        newDisbursed: disbursedAmount,
+        netCashToDisburse,
+      },
     });
   } catch (error) {
     next(error);

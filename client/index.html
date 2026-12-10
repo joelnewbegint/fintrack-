@@ -27,8 +27,22 @@
         window.location.reload();
       });
 
-      // Register Progressive Web App Service Worker with Auto-Update Poller
+      // Register Progressive Web App Service Worker with Auto-Update Poller (production only; unregister on localhost)
       if ('serviceWorker' in navigator) {
+        var isLocalHost =
+          window.location.hostname === 'localhost' ||
+          window.location.hostname === '127.0.0.1';
+
+        if (isLocalHost) {
+          navigator.serviceWorker.getRegistrations().then(function(regs) {
+            regs.forEach(function(reg) { reg.unregister(); });
+          });
+          if ('caches' in window) {
+            caches.keys().then(function(keys) {
+              keys.forEach(function(k) { caches.delete(k); });
+            });
+          }
+        } else {
         var refreshing = false;
         navigator.serviceWorker.addEventListener('controllerchange', function() {
           if (!refreshing) {
@@ -84,6 +98,7 @@
               console.warn('Service Worker registration notice:', err);
             });
         });
+        }
       }
     </script>
   </head>

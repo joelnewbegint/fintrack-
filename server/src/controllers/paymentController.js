@@ -150,6 +150,21 @@ export const recordPayment = async (req, res, next) => {
 
     loan.status = computeLoanStatusFromSchedule(loan);
 
+    // Sync today's Beat Sheet field log as collected
+    const todayStr = getISTDateStr(new Date());
+    if (!Array.isArray(loan.fieldLogs)) loan.fieldLogs = [];
+    loan.fieldLogs = loan.fieldLogs.filter((entry) => entry.date !== todayStr);
+    loan.fieldLogs.push({
+      date: todayStr,
+      status: 'collected',
+      promisedDate: '',
+      promisedTime: '',
+      note: `Collected ₹${payAmount} (${mode || 'cash'})`,
+      loggedBy: req.user?._id || 'owner',
+      loggedByName: req.user?.name || 'Staff',
+      createdAt: new Date(),
+    });
+
     await loan.save();
 
     // Audit log entry

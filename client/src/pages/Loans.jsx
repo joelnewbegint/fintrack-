@@ -12,6 +12,7 @@ import WhatsAppReminderModal from '../components/common/WhatsAppReminderModal';
 import WhatsAppHubModal from '../components/common/WhatsAppHubModal';
 import LoanApplicationFormModal from '../components/common/LoanApplicationFormModal';
 import EditLoanModal from '../components/common/EditLoanModal';
+import RenewLoanModal from '../components/common/RenewLoanModal';
 import { downloadLoanAgreementPDF, downloadRepaymentSchedulePDF } from '../utils/loanAgreementPdf';
 import SmartNameInput from '../components/common/SmartNameInput';
 import { saveRecentName } from '../utils/nameCorrection';
@@ -91,6 +92,7 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
   const [showFormModal, setShowFormModal] = useState(false);
   const [selectedFormLoan, setSelectedFormLoan] = useState(null);
   const [editingLoan, setEditingLoan] = useState(null);
+  const [renewingLoan, setRenewingLoan] = useState(null);
 
   // Fetch summary totals and dashboard stats
   const fetchDashboardStats = async () => {
@@ -1659,6 +1661,19 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
                                   ref={menuRef}
                                   className="absolute right-0 top-full mt-1.5 w-52 rounded-2xl bg-white dark:bg-slate-900 shadow-xl border border-slate-100 dark:border-slate-800 py-1.5 z-40 text-left animate-in fade-in zoom-in-95 duration-100"
                                 >
+                                  {isOwner && Number(loan.remainingBalance) > 0 && (
+                                    <button
+                                      onClick={() => {
+                                        setRenewingLoan(loan);
+                                        setOpenMenuId(null);
+                                      }}
+                                      className="w-full flex items-center space-x-2.5 px-3.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition"
+                                    >
+                                      <RotateCcw className="w-3.5 h-3.5 text-emerald-600" />
+                                      <span>Renew / Top-Up</span>
+                                    </button>
+                                  )}
+
                                   <button
                                     onClick={() => {
                                       setEditingLoan(loan);
@@ -1922,6 +1937,22 @@ export const Loans = ({ initialType = 'all', onViewLoan, onSelectScheme }) => {
             }
             fetchOverallSummary();
             setEditingLoan(null);
+          }}
+        />
+      )}
+
+      {renewingLoan && (
+        <RenewLoanModal
+          loan={renewingLoan}
+          onClose={() => setRenewingLoan(null)}
+          onSuccess={(res) => {
+            setRenewingLoan(null);
+            fetchLoans();
+            fetchOverallSummary();
+            fetchDashboardStats();
+            if (res?.newLoan?._id && onViewLoan) {
+              onViewLoan(res.newLoan._id);
+            }
           }}
         />
       )}

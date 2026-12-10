@@ -1,9 +1,12 @@
 import mongoose from 'mongoose';
 import Customer from '../models/Customer.js';
 import Loan from '../models/Loan.js';
+import EMICustomer from '../models/EMICustomer.js';
+import EMILoan from '../models/EMILoan.js';
 import Payment from '../models/Payment.js';
 import User from '../models/User.js';
 import AuditLog from '../models/AuditLog.js';
+import { computeBorrowerTrustScore } from '../utils/trustScore.js';
 
 const escapeRegex = (str = '') => String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -63,7 +66,11 @@ export const getCustomers = async (req, res, next) => {
         { customerId: { $in: customerIds } },
         { customerId: { $in: [null, undefined, ''] } },
       ],
-    }).select('customerId customerPhone customerName notes remainingBalance principal totalPayable financeType status');
+    })
+      .select(
+        'customerId customerPhone customerName notes remainingBalance principal totalPayable financeType status totalPenalties schedule.status schedule.dueDate schedule.rescheduled_due_date'
+      )
+      .lean();
 
     const customerLoanMap = {};
     const unlinkedLoanMap = {};
@@ -79,6 +86,7 @@ export const getCustomers = async (req, res, next) => {
         rem,
         isActive,
         financeType: loan.financeType,
+        loan,
       };
 
       if (cid) {
@@ -137,12 +145,17 @@ export const getCustomers = async (req, res, next) => {
         }
       });
 
+      const trustScore = computeBorrowerTrustScore({
+        loans: matchedLoans.map((b) => b.loan).filter(Boolean),
+      });
+
       return {
         ...c.toObject(),
         activeLoanCount,
         totalOutstanding,
         totalLoansCount: matchedLoans.length,
         types,
+        trustScore,
       };
     });
 
@@ -218,9 +231,15 @@ export const getCustomerById = async (req, res, next) => {
       .populate('loanId', 'loanNo financeType')
       .sort({ date: -1 });
 
+    const trustScore = computeBorrowerTrustScore({ loans, payments });
+
     res.status(200).json({
       success: true,
-      customer,
+      customer: {
+        ...customer.toObject(),
+        trustScore,
+      },
+      trustScore,
       loans,
       payments,
     });
@@ -427,6 +446,327 @@ export const deleteCustomer = async (req, res, next) => {
     res.status(200).json({
       success: true,
       message: 'Customer deleted successfully',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Cross-Module Risk Radar:
+ * Detects borrower loan-stacking across Loans <-> EMI and guarantor exposure overload.
+ */
+export const checkCrossModuleRiskRadar = async (req, res, next) => {
+  try {
+    const payload = { ...(req.query || {}), ...(req.body || {}) };
+    const {
+      customerId = '',
+      emiCustomerId = '',
+      phone = '',
+      idProofNumber = '',
+      guarantorPhone = '',
+      guarantorName = '',
+      currentModule = 'loans',
+    } = payload;
+
+    const normPhone = (p) => {
+      const digits = String(p || '').replace(/\D/g, '');
+      return digits.length >= 10 ? digits.slice(-10) : digits;
+    };
+    const normId = (v) => String(v || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+
+    let targetPhone = normPhone(phone);
+    let targetIdProof = normId(idProofNumber);
+    let targetGuarantorPhone = normPhone(guarantorPhone);
+    let targetGuarantorName = String(guarantorName || '').trim();
+
+    if (customerId && mongoose.Types.ObjectId.isValid(customerId)) {
+      const c = await Customer.findById(customerId).lean();
+      if (c) {
+        if (!targetPhone) targetPhone = normPhone(c.phone);
+        if (!targetIdProof) targetIdProof = normId(c.idProofNumber);
+        if (!targetGuarantorPhone) targetGuarantorPhone = normPhone(c.guarantor?.phone);
+        if (!targetGuarantorName) targetGuarantorName = String(c.guarantor?.name || '').trim();
+      }
+    }
+
+    if (emiCustomerId && mongoose.Types.ObjectId.isValid(emiCustomerId)) {
+      const ec = await EMICustomer.findById(emiCustomerId).lean();
+      if (ec) {
+        if (!targetPhone) targetPhone = normPhone(ec.phone);
+        if (!targetIdProof) targetIdProof = normId(ec.idProofNumber);
+        if (!targetGuarantorPhone) targetGuarantorPhone = normPhone(ec.guarantor?.phone);
+        if (!targetGuarantorName) targetGuarantorName = String(ec.guarantor?.name || '').trim();
+      }
+    }
+
+    const phoneRegex = targetPhone.length >= 6 ? new RegExp(`${escapeRegex(targetPhone)}$`) : null;
+    const idRegex = targetIdProof.length >= 4 ? new RegExp(`^${escapeRegex(targetIdProof)}$`, 'i') : null;
+    const gPhoneRegex = targetGuarantorPhone.length >= 6 ? new RegExp(`${escapeRegex(targetGuarantorPhone)}$`) : null;
+
+    // 1. Find matching borrower profiles across Loans & EMI
+    const custOr = [];
+    if (customerId && mongoose.Types.ObjectId.isValid(customerId)) custOr.push({ _id: customerId });
+    if (phoneRegex) custOr.push({ phone: phoneRegex });
+    if (idRegex) custOr.push({ idProofNumber: idRegex });
+
+    const emiCustOr = [];
+    if (emiCustomerId && mongoose.Types.ObjectId.isValid(emiCustomerId)) emiCustOr.push({ _id: emiCustomerId });
+    if (phoneRegex) emiCustOr.push({ phone: phoneRegex });
+    if (idRegex) emiCustOr.push({ idProofNumber: idRegex });
+
+    const [matchedLoanCustomers, matchedEmiCustomers] = await Promise.all([
+      custOr.length > 0 ? Customer.find({ $or: custOr }).lean() : Promise.resolve([]),
+      emiCustOr.length > 0 ? EMICustomer.find({ $or: emiCustOr }).lean() : Promise.resolve([]),
+    ]);
+
+    const loanCustIds = matchedLoanCustomers.map((c) => c._id);
+    const emiCustIds = matchedEmiCustomers.map((c) => c._id);
+
+    const loanFilterOr = [];
+    if (loanCustIds.length > 0) loanFilterOr.push({ customerId: { $in: loanCustIds } });
+    if (phoneRegex) loanFilterOr.push({ customerPhone: phoneRegex });
+
+    const emiLoanFilterOr = [];
+    if (emiCustIds.length > 0) emiLoanFilterOr.push({ customerId: { $in: emiCustIds } });
+    if (phoneRegex) emiLoanFilterOr.push({ customerPhone: phoneRegex });
+
+    const [borrowerLoans, borrowerEmiLoans] = await Promise.all([
+      loanFilterOr.length > 0
+        ? Loan.find({ $or: loanFilterOr, status: { $in: ['active', 'overdue', 'defaulted'] } })
+            .select('loanNo customerName customerPhone financeType principal remainingBalance status')
+            .lean()
+        : Promise.resolve([]),
+      emiLoanFilterOr.length > 0
+        ? EMILoan.find({ $or: emiLoanFilterOr, status: { $in: ['active', 'overdue', 'defaulted'] } })
+            .select('emiNo customerName customerPhone product principal remainingBalance status')
+            .lean()
+        : Promise.resolve([]),
+    ]);
+
+    const loansOutstanding = borrowerLoans.reduce((s, l) => s + (Number(l.remainingBalance) || 0), 0);
+    const loansOverdueCount = borrowerLoans.filter((l) => ['overdue', 'defaulted'].includes(l.status)).length;
+    const emiOutstanding = borrowerEmiLoans.reduce((s, l) => s + (Number(l.remainingBalance) || 0), 0);
+    const emiOverdueCount = borrowerEmiLoans.filter((l) => ['overdue', 'defaulted'].includes(l.status)).length;
+
+    const matchedAccounts = [
+      ...borrowerLoans.map((l) => ({
+        module: 'loans',
+        refNo: l.loanNo,
+        customerName: l.customerName,
+        subLabel: `${l.financeType} loan`,
+        remainingBalance: Number(l.remainingBalance) || 0,
+        status: l.status,
+      })),
+      ...borrowerEmiLoans.map((l) => ({
+        module: 'emi',
+        refNo: l.emiNo,
+        customerName: l.customerName,
+        subLabel: l.product?.name || 'Product EMI',
+        remainingBalance: Number(l.remainingBalance) || 0,
+        status: l.status,
+      })),
+    ];
+
+    // 2. Guarantor Exposure & Overload across Loans & EMI
+    let guarantorExposure = {
+      guarantorName: targetGuarantorName,
+      guarantorPhone: targetGuarantorPhone,
+      backedBorrowersCount: 0,
+      activeGuaranteedLoans: 0,
+      overdueGuaranteedLoans: 0,
+      totalGuaranteedExposure: 0,
+      isGuarantorSelfOverdue: false,
+      selfOverdueAmount: 0,
+      backedAccounts: [],
+    };
+
+    if (gPhoneRegex) {
+      const [gLoanCustomers, gEmiCustomers, gSelfLoans, gSelfEmiLoans] = await Promise.all([
+        Customer.find({ 'guarantor.phone': gPhoneRegex }).select('_id name phone guarantor').lean(),
+        EMICustomer.find({ 'guarantor.phone': gPhoneRegex }).select('_id name phone guarantor').lean(),
+        Loan.find({ customerPhone: gPhoneRegex, status: { $in: ['overdue', 'defaulted'] } })
+          .select('loanNo remainingBalance status')
+          .lean(),
+        EMILoan.find({ customerPhone: gPhoneRegex, status: { $in: ['overdue', 'defaulted'] } })
+          .select('emiNo remainingBalance status')
+          .lean(),
+      ]);
+
+      // Exclude current customer record itself so we measure *existing* guaranteed burden
+      const otherLoanCusts = gLoanCustomers.filter((c) => String(c._id) !== String(customerId));
+      const otherEmiCusts = gEmiCustomers.filter((c) => String(c._id) !== String(emiCustomerId));
+
+      const [gBackedLoans, gBackedEmiLoans] = await Promise.all([
+        otherLoanCusts.length > 0
+          ? Loan.find({
+              customerId: { $in: otherLoanCusts.map((c) => c._id) },
+              status: { $in: ['active', 'overdue', 'defaulted'] },
+            })
+              .select('loanNo customerName remainingBalance status financeType')
+              .lean()
+          : Promise.resolve([]),
+        otherEmiCusts.length > 0
+          ? EMILoan.find({
+              customerId: { $in: otherEmiCusts.map((c) => c._id) },
+              status: { $in: ['active', 'overdue', 'defaulted'] },
+            })
+              .select('emiNo customerName remainingBalance status product')
+              .lean()
+          : Promise.resolve([]),
+      ]);
+
+      const backedAccounts = [
+        ...gBackedLoans.map((l) => ({
+          module: 'loans',
+          refNo: l.loanNo,
+          customerName: l.customerName,
+          remainingBalance: Number(l.remainingBalance) || 0,
+          status: l.status,
+        })),
+        ...gBackedEmiLoans.map((l) => ({
+          module: 'emi',
+          refNo: l.emiNo,
+          customerName: l.customerName,
+          remainingBalance: Number(l.remainingBalance) || 0,
+          status: l.status,
+        })),
+      ];
+
+      const selfOverdueAmount =
+        gSelfLoans.reduce((s, l) => s + (Number(l.remainingBalance) || 0), 0) +
+        gSelfEmiLoans.reduce((s, l) => s + (Number(l.remainingBalance) || 0), 0);
+
+      guarantorExposure = {
+        guarantorName:
+          targetGuarantorName ||
+          otherLoanCusts[0]?.guarantor?.name ||
+          otherEmiCusts[0]?.guarantor?.name ||
+          '',
+        guarantorPhone: targetGuarantorPhone,
+        backedBorrowersCount: new Set([
+          ...otherLoanCusts.map((c) => String(c._id)),
+          ...otherEmiCusts.map((c) => String(c._id)),
+        ]).size,
+        activeGuaranteedLoans: backedAccounts.length,
+        overdueGuaranteedLoans: backedAccounts.filter((a) => ['overdue', 'defaulted'].includes(a.status)).length,
+        totalGuaranteedExposure: backedAccounts.reduce((s, a) => s + a.remainingBalance, 0),
+        isGuarantorSelfOverdue: gSelfLoans.length + gSelfEmiLoans.length > 0,
+        selfOverdueAmount,
+        backedAccounts,
+      };
+    }
+
+    // 3. Build structured warnings
+    const warnings = [];
+
+    // Cross-module overdue / active overlap
+    if (currentModule === 'loans' && borrowerEmiLoans.length > 0) {
+      warnings.push({
+        code: 'CROSS_MODULE_EMI_ACTIVE',
+        severity: emiOverdueCount > 0 ? 'critical' : 'high',
+        title:
+          emiOverdueCount > 0
+            ? `Borrower has ${emiOverdueCount} OVERDUE Product EMI(s)`
+            : `Borrower also has ${borrowerEmiLoans.length} active Product EMI(s)`,
+        titleTa:
+          emiOverdueCount > 0
+            ? `இந்த வாடிக்கையாளருக்கு ${emiOverdueCount} தவணை (EMI) நிலுவையில் உள்ளது`
+            : `இவருக்கு ஏற்கனவே ${borrowerEmiLoans.length} EMI கடன் உள்ளது`,
+        detail: `EMI Outstanding: ₹${emiOutstanding.toLocaleString('en-IN')} across ${borrowerEmiLoans.map((l) => l.emiNo).join(', ')}`,
+      });
+    }
+
+    if (currentModule === 'emi' && borrowerLoans.length > 0) {
+      warnings.push({
+        code: 'CROSS_MODULE_LOAN_ACTIVE',
+        severity: loansOverdueCount > 0 ? 'critical' : 'high',
+        title:
+          loansOverdueCount > 0
+            ? `Borrower has ${loansOverdueCount} OVERDUE Finance Loan(s)`
+            : `Borrower also has ${borrowerLoans.length} active Finance Loan(s)`,
+        titleTa:
+          loansOverdueCount > 0
+            ? `இந்த வாடிக்கையாளருக்கு ${loansOverdueCount} தண்டல்/வார கடன் நிலுவையில் உள்ளது`
+            : `இவருக்கு ஏற்கனவே ${borrowerLoans.length} நிதி கடன் உள்ளது`,
+        detail: `Loans Outstanding: ₹${loansOutstanding.toLocaleString('en-IN')} across ${borrowerLoans.map((l) => l.loanNo).join(', ')}`,
+      });
+    }
+
+    // Same-module stacking
+    const sameModuleLoans = currentModule === 'emi' ? borrowerEmiLoans : borrowerLoans;
+    const sameModuleOverdue = currentModule === 'emi' ? emiOverdueCount : loansOverdueCount;
+    if (sameModuleOverdue > 0) {
+      warnings.push({
+        code: 'SAME_MODULE_OVERDUE',
+        severity: 'critical',
+        title: `${sameModuleOverdue} Overdue account(s) already active in this module`,
+        titleTa: `ஏற்கனவே ${sameModuleOverdue} கடன் தவணை தவறியுள்ளது`,
+        detail: `Total outstanding: ₹${(currentModule === 'emi' ? emiOutstanding : loansOutstanding).toLocaleString('en-IN')}`,
+      });
+    } else if (sameModuleLoans.length >= 2) {
+      warnings.push({
+        code: 'SAME_MODULE_STACKING',
+        severity: 'medium',
+        title: `Loan stacking: ${sameModuleLoans.length} active loans already open`,
+        titleTa: `ஏற்கனவே ${sameModuleLoans.length} கடன்கள் செயலில் உள்ளன`,
+        detail: `Active balance: ₹${(currentModule === 'emi' ? emiOutstanding : loansOutstanding).toLocaleString('en-IN')}`,
+      });
+    }
+
+    // Guarantor checks
+    if (guarantorExposure.isGuarantorSelfOverdue) {
+      warnings.push({
+        code: 'GUARANTOR_SELF_OVERDUE',
+        severity: 'critical',
+        title: `Guarantor is themselves overdue (₹${guarantorExposure.selfOverdueAmount.toLocaleString('en-IN')})`,
+        titleTa: `உத்தரவாததாரரே கடன் தவணையில் நிலுவையில் உள்ளார் (₹${guarantorExposure.selfOverdueAmount.toLocaleString('en-IN')})`,
+        detail: `Guarantor phone ${guarantorExposure.guarantorPhone} has overdue debt of their own.`,
+      });
+    }
+
+    if (guarantorExposure.overdueGuaranteedLoans > 0) {
+      warnings.push({
+        code: 'GUARANTOR_HAS_OVERDUE_BACKED',
+        severity: 'critical',
+        title: `Guarantor backs ${guarantorExposure.overdueGuaranteedLoans} OVERDUE loan(s)`,
+        titleTa: `இந்த உத்தரவாததாரர் பொறுப்பேற்ற ${guarantorExposure.overdueGuaranteedLoans} கடன் நிலுவையில் உள்ளது`,
+        detail: `Total guaranteed exposure: ₹${guarantorExposure.totalGuaranteedExposure.toLocaleString('en-IN')} across ${guarantorExposure.activeGuaranteedLoans} loan(s).`,
+      });
+    } else if (guarantorExposure.activeGuaranteedLoans >= 2 || guarantorExposure.totalGuaranteedExposure >= 50000) {
+      warnings.push({
+        code: 'GUARANTOR_OVERLOADED',
+        severity: 'high',
+        title: `Guarantor already backs ${guarantorExposure.activeGuaranteedLoans} active loan(s)`,
+        titleTa: `உத்தரவாததாரர் ஏற்கனவே ${guarantorExposure.activeGuaranteedLoans} கடன்களுக்கு பொறுப்பேற்றுள்ளார்`,
+        detail: `Existing guaranteed exposure: ₹${guarantorExposure.totalGuaranteedExposure.toLocaleString('en-IN')}`,
+      });
+    }
+
+    const severities = warnings.map((w) => w.severity);
+    const riskLevel = severities.includes('critical')
+      ? 'critical'
+      : severities.includes('high')
+        ? 'high'
+        : severities.includes('medium')
+          ? 'medium'
+          : 'low';
+
+    res.status(200).json({
+      success: true,
+      riskLevel,
+      warnings,
+      borrowerExposure: {
+        loansActiveCount: borrowerLoans.length,
+        loansOverdueCount,
+        loansOutstanding,
+        emiActiveCount: borrowerEmiLoans.length,
+        emiOverdueCount,
+        emiOutstanding,
+        totalOutstanding: loansOutstanding + emiOutstanding,
+        matchedAccounts,
+      },
+      guarantorExposure,
     });
   } catch (error) {
     next(error);

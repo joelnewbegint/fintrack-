@@ -10,7 +10,7 @@
  * 5. Automatic cache purge on version updates.
  */
 
-const CACHE_NAME = 'vk-bankers-pwa-v6.0.7';
+const CACHE_NAME = 'vk-bankers-pwa-v6.0.8';
 
 const STATIC_SHELL_ASSETS = [
   '/manifest.webmanifest',
@@ -53,6 +53,11 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
+
+  // Never intercept localhost development requests
+  if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') {
+    return;
+  }
 
   // 1. Never cache non-GET requests (POST, PUT, DELETE) or live online connectivity probes
   if (request.method !== 'GET' || url.searchParams.has('online_check')) {

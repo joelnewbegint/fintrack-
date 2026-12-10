@@ -8,6 +8,7 @@ import { parseCustomerName } from '../utils/customerName';
 import CustomerModal from '../components/common/CustomerModal';
 import { LoanModal } from '../components/common/LoanModal';
 import SmartNameInput from '../components/common/SmartNameInput';
+import TrustScoreBadge from '../components/common/TrustScoreBadge';
 import { saveRecentName } from '../utils/nameCorrection';
 import {
   UserPlus,
@@ -213,6 +214,13 @@ export const Customers = ({ onViewCustomer }) => {
                         : '0 Loans'}
                     </span>
                   </div>
+
+                  {/* Borrower Trust Score & Renewal Limit Pill */}
+                  {c.trustScore && (
+                    <div className="mt-2.5">
+                      <TrustScoreBadge trustScore={c.trustScore} lang={lang} showLimit={true} compact={true} />
+                    </div>
+                  )}
 
                   {/* Info Box: Phone, ID Proof, Address */}
                   <div className="mt-3 p-3 rounded-2xl bg-[#EAF5FF] border border-[#D5E9FA] space-y-1.5 text-xs">

@@ -29,6 +29,7 @@ import DailyClosing from './pages/DailyClosing';
 import Calendar from './pages/Calendar';
 import Settings from './pages/Settings';
 import Evidence from './pages/Evidence';
+import BeatSheet from './pages/BeatSheet';
 import { FEATURES } from './config/featureFlags';
 import Agents from './pages/Agents';
 import OverviewDashboard from './pages/OverviewDashboard';
@@ -53,6 +54,7 @@ export function App() {
     try {
       const path = typeof window !== 'undefined' ? window.location.pathname.toLowerCase() : '';
       if (path === '/dailyclosing' || path === '/daily-closing') return 'dailyClosing';
+      if (path === '/beat-sheet' || path === '/beatsheet') return 'beatSheet';
       if (path === '/customers') return 'customers';
       if (path === '/payments') return 'payments';
       if (path === '/investments') return 'investments';
@@ -242,6 +244,15 @@ export function App() {
             return;
           }
           setActiveTab('dailyClosing');
+          setOwnerMode('loans');
+        } else if (path === '/beat-sheet' || path === '/beatsheet') {
+          if (isEmiAgent) {
+            window.history.replaceState({}, '', '/emi');
+            setOwnerMode('emi');
+            setActiveEmiTab('dashboard');
+            return;
+          }
+          setActiveTab('beatSheet');
           setOwnerMode('loans');
         } else if (path === '/customers') {
           if (isEmiAgent) return;
@@ -493,6 +504,10 @@ export function App() {
       setOwnerMode('loans');
       setActiveTab('dailyClosing');
       try { window.history.pushState({}, '', '/dailyClosing'); } catch (e) {}
+    } else if (tab === 'beatSheet') {
+      setOwnerMode('loans');
+      setActiveTab('beatSheet');
+      try { window.history.pushState({}, '', '/beat-sheet'); } catch (e) {}
     } else {
       setOwnerMode('loans');
       setActiveTab(tab === 'overview' ? 'dashboard' : tab);
@@ -747,6 +762,7 @@ export function App() {
           {selectedLoanId ? (
             <LoanDetail
               loanId={selectedLoanId}
+              onSelectLoan={(id) => setSelectedLoanId(id)}
               onBack={() => {
                 setSelectedLoanId(null);
                 if (typeof window !== 'undefined') {
@@ -854,6 +870,15 @@ export function App() {
               )}
 
               {activeTab === 'payments' && <Payments />}
+
+              {activeTab === 'beatSheet' && !isClient && (
+                <BeatSheet
+                  onViewLoan={(id) => {
+                    setSelectedLoanId(id);
+                    try { window.history.pushState({}, '', `/loans/${id}`); } catch (e) {}
+                  }}
+                />
+              )}
 
               {activeTab === 'investments' && isOwner && (
                 <Investments onOpenNewInvestment={() => setShowGlobalInvestmentModal(true)} />
