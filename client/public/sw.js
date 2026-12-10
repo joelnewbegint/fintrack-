@@ -10,7 +10,7 @@
  * 5. Automatic cache purge on version updates.
  */
 
-const CACHE_NAME = 'vk-bankers-pwa-v6.0.8';
+const CACHE_NAME = 'vk-bankers-pwa-v6.0.9';
 
 const STATIC_SHELL_ASSETS = [
   '/manifest.webmanifest',
@@ -39,7 +39,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames.map((name) => {
-          if (name !== CACHE_NAME) {
+          if (name !== CACHE_NAME && name !== 'transformers-cache') {
             console.log('Purging old service worker cache:', name);
             return caches.delete(name);
           }

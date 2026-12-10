@@ -12,10 +12,19 @@ import {
   CheckCircle2,
   Banknote,
   QrCode,
+  Loader2,
 } from 'lucide-react';
 import { parseVoiceCollectionCommand } from '../../utils/voiceParser';
 import { formatCurrency } from '../../utils/currency';
 import { useLanguage } from '../../context/LanguageContext';
+import { startMicRecorder, decodeAudioBlobTo16kHzMono } from '../../utils/audioCapture';
+import {
+  warmupLocalSpeechModel,
+  subscribeModelProgress,
+  transcribeAudioLocally,
+} from '../../utils/localSpeechService';
+
+const PREFER_LOCAL_VOICE_KEY = 'fintrack_prefer_local_voice';
 
 export const VoiceCollectButton = ({
   candidates = [],
@@ -26,14 +35,28 @@ export const VoiceCollectButton = ({
   const { lang } = useLanguage();
   const [speechLang, setSpeechLang] = useState(lang === 'ta' ? 'ta-IN' : 'en-IN');
   const [listening, setListening] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const [activeEngine, setActiveEngine] = useState('native'); // 'native' | 'local'
+  const [modelProgress, setModelProgress] = useState(null);
   const [transcript, setTranscript] = useState('');
   const [parsedPreview, setParsedPreview] = useState(null);
   const [error, setError] = useState('');
+  const [preferLocalVoice, setPreferLocalVoice] = useState(() => {
+    try {
+      return typeof sessionStorage !== 'undefined' &&
+        sessionStorage.getItem(PREFER_LOCAL_VOICE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [showFallback, setShowFallback] = useState(false);
   const [manualText, setManualText] = useState('');
   const recognitionRef = useRef(null);
+  const localRecorderRef = useRef(null);
   const retriedRef = useRef(false);
   const manualInputRef = useRef(null);
+  const speechLangRef = useRef(speechLang);
+  speechLangRef.current = speechLang;
 
   const SpeechRecognitionAPI =
     typeof window !== 'undefined'
@@ -41,9 +64,21 @@ export const VoiceCollectButton = ({
       : null;
 
   useEffect(() => {
+    const unsubscribe = subscribeModelProgress((progress) => {
+      if (!progress) return;
+      if (progress.status === 'ready') {
+        setModelProgress(null);
+      } else if (typeof progress.progress === 'number') {
+        setModelProgress(Math.max(1, Math.min(99, Math.round(progress.progress))));
+      }
+    });
     return () => {
+      unsubscribe();
       try {
         recognitionRef.current?.stop();
+      } catch {}
+      try {
+        localRecorderRef.current?.stop();
       } catch {}
     };
   }, []);
@@ -68,34 +103,103 @@ export const VoiceCollectButton = ({
     }
   };
 
-  const getFriendlyVoiceError = (errCode) => {
-    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-    if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+  const getFriendlyVoiceError = (errCode, errMsg = '') => {
+    if (
+      errCode === 'not-allowed' ||
+      errCode === 'NotAllowedError' ||
+      errCode === 'PermissionDeniedError' ||
+      errCode === 'service-not-allowed'
+    ) {
       return lang === 'ta'
-        ? 'மைக்ரோஃபோன் அனுமதி மறுக்கப்பட்டது. கீழே தட்டச்சு செய்யவும் அல்லது விசைப்பலகை மைக் (mic) பயன்படுத்தவும்.'
-        : 'Microphone permission blocked. Allow mic access or use keyboard mic / type below.';
+        ? 'மைக்ரோஃபோன் அனுமதி மறுக்கப்பட்டது. உலாவியில் மைக் அனுமதிக்கவும் அல்லது கீழே தட்டச்சு செய்யவும்.'
+        : 'Microphone permission blocked. Allow mic access in your browser or type below.';
     }
-    if (errCode === 'audio-capture') {
+    if (
+      errCode === 'audio-capture' ||
+      errCode === 'NotFoundError' ||
+      errCode === 'DevicesNotFoundError'
+    ) {
       return lang === 'ta'
-        ? 'மைக்ரோஃபோன் கிடைக்கவில்லை. கீழே தட்டச்சு செய்யவும்.'
-        : 'No microphone detected. Type or use keyboard mic below.';
+        ? 'மைக்ரோஃபோன் சாதனம் கிடைக்கவில்லை. கீழே தட்டச்சு செய்யவும்.'
+        : 'No microphone detected on this device. Type your command below.';
     }
-    if (errCode === 'network') {
-      if (isOffline) {
-        return lang === 'ta'
-          ? 'இணையம் இல்லை: குரல் சேவைக்கு இணையம் தேவை. கீழே விசைப்பலகை மைக் அல்லது தட்டச்சு பயன்படுத்தவும்.'
-          : 'Offline: browser speech needs internet. Use your keyboard mic or type command below.';
+    if (errCode === 'not-supported') {
+      return lang === 'ta'
+        ? 'இந்த உலாவியில் மைக்ரோஃபோன் பதிவு கிடைக்கவில்லை. கீழே தட்டச்சு செய்யவும்.'
+        : 'Microphone recording is unavailable in this browser context. Type below.';
+    }
+    return errMsg || `Voice error: ${errCode}`;
+  };
+
+  const markPreferLocalVoice = () => {
+    setPreferLocalVoice(true);
+    try {
+      sessionStorage.setItem(PREFER_LOCAL_VOICE_KEY, 'true');
+    } catch {}
+  };
+
+  const finishLocalRecording = async (recorderHandle) => {
+    localRecorderRef.current = null;
+    setListening(false);
+    setTranscribing(true);
+    try {
+      const blob = await recorderHandle.stop();
+      if (!blob || blob.size < 200) {
+        setError(
+          lang === 'ta'
+            ? 'குரல் பதிவாகவில்லை. மீண்டும் முயற்சிக்கவும் அல்லது கீழே தட்டச்சு செய்யவும்.'
+            : 'No audio captured. Try speaking closer to the mic or type below.'
+        );
+        return;
       }
-      return lang === 'ta'
-        ? 'இந்த உலாவியில் குரல் சேவை இணைக்க முடியவில்லை (Chrome பயன்படுத்தவும் அல்லது கீழே விசைப்பலகை மைக் / தட்டச்சு செய்யவும்).'
-        : 'Browser speech service unavailable here (requires Google Chrome/internet). Use keyboard mic or type below:';
+      const pcm16k = await decodeAudioBlobTo16kHzMono(blob);
+      const text = await transcribeAudioLocally(pcm16k, speechLangRef.current);
+      setModelProgress(null);
+
+      if (!text) {
+        setError(
+          lang === 'ta'
+            ? 'பேச்சு தெளிவாகப் பதிவாகவில்லை. மீண்டும் பேசுங்கள் அல்லது கீழே தட்டச்சு செய்யவும்.'
+            : 'Could not catch speech clearly. Try again or type below.'
+        );
+        return;
+      }
+
+      applyCommandText(text, true);
+      setError('');
+    } catch (err) {
+      setModelProgress(null);
+      setError(getFriendlyVoiceError(err?.name || err?.code || 'transcribe', err?.message));
+      setShowFallback(true);
+    } finally {
+      setTranscribing(false);
     }
-    if (errCode === 'language-not-supported') {
-      return lang === 'ta'
-        ? 'இந்த மொழி ஆதரிக்கப்படவில்லை. EN / Tanglish மாற்றி அல்லது கீழே தட்டச்சு செய்யவும்.'
-        : 'Selected voice language not supported on this device. Try EN / Tanglish or type below.';
+  };
+
+  const startLocalVoiceRecording = async () => {
+    setError('');
+    setTranscript('');
+    setParsedPreview(null);
+    setActiveEngine('local');
+    warmupLocalSpeechModel();
+
+    try {
+      const recorderHandle = await startMicRecorder({
+        maxDurationMs: 8000,
+        silenceDurationMs: 1500,
+        onAutoStop: () => {
+          if (localRecorderRef.current === recorderHandle) {
+            finishLocalRecording(recorderHandle);
+          }
+        },
+      });
+      localRecorderRef.current = recorderHandle;
+      setListening(true);
+    } catch (err) {
+      setListening(false);
+      setError(getFriendlyVoiceError(err?.name || err?.code || 'audio-capture', err?.message));
+      setShowFallback(true);
     }
-    return `Voice error: ${errCode}`;
   };
 
   const launchRecognition = (useInterim = true) => {
@@ -106,7 +210,9 @@ export const VoiceCollectButton = ({
     recognition.continuous = false;
 
     recognition.onstart = () => {
+      setActiveEngine('native');
       setListening(true);
+      setError('');
       setTranscript('');
       setParsedPreview(null);
     };
@@ -146,12 +252,15 @@ export const VoiceCollectButton = ({
         return;
       }
 
+      // Automatically switch to on-device Whisper mic whenever built-in Google speech is unavailable
+      if (['network', 'service-not-allowed', 'language-not-supported'].includes(ev.error)) {
+        markPreferLocalVoice();
+        startLocalVoiceRecording();
+        return;
+      }
+
       setError(getFriendlyVoiceError(ev.error));
-      if (
-        ['network', 'not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'].includes(
-          ev.error
-        )
-      ) {
+      if (['not-allowed', 'audio-capture'].includes(ev.error)) {
         setShowFallback(true);
       }
     };
@@ -168,30 +277,30 @@ export const VoiceCollectButton = ({
     setError('');
     retriedRef.current = false;
 
-    if (!SpeechRecognitionAPI) {
-      setError(
-        lang === 'ta'
-          ? 'இந்த உலாவியில் குரல் உள்ளீடு ஆதரிக்கப்படவில்லை. கீழே விசைப்பலகை மைக் அல்லது தட்டச்சு பயன்படுத்தவும்.'
-          : 'Browser voice API is not supported here. Use your keyboard mic or type below:'
-      );
-      setShowFallback(true);
+    if (transcribing) return;
+
+    if (listening) {
+      if (activeEngine === 'local' && localRecorderRef.current) {
+        finishLocalRecording(localRecorderRef.current);
+      } else {
+        try {
+          recognitionRef.current?.stop();
+        } catch {}
+        setListening(false);
+      }
       return;
     }
 
-    if (listening) {
-      try {
-        recognitionRef.current?.stop();
-      } catch {}
-      setListening(false);
+    if (preferLocalVoice || !SpeechRecognitionAPI) {
+      startLocalVoiceRecording();
       return;
     }
 
     try {
       launchRecognition(true);
-    } catch (err) {
-      setListening(false);
-      setError(err.message || 'Could not start voice recognition');
-      setShowFallback(true);
+    } catch {
+      markPreferLocalVoice();
+      startLocalVoiceRecording();
     }
   };
 
@@ -199,6 +308,13 @@ export const VoiceCollectButton = ({
     e?.preventDefault();
     if (!manualText.trim()) return;
     applyCommandText(manualText, true);
+    setError('');
+  };
+
+  const handleApplyPreview = () => {
+    const sourceText = manualText.trim() || transcript.trim();
+    if (!sourceText) return;
+    applyCommandText(sourceText, true);
     setError('');
   };
 
@@ -210,27 +326,48 @@ export const VoiceCollectButton = ({
         <button
           type="button"
           onClick={startListening}
-          className={`flex-1 h-9 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition active:scale-[0.98] ${
+          disabled={transcribing}
+          className={`flex-1 h-9 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition active:scale-[0.98] disabled:opacity-80 ${
             listening
               ? 'bg-rose-600 text-white shadow-md shadow-rose-500/30 animate-pulse'
-              : 'bg-gradient-to-r from-[#0878D1] to-[#1A68C4] text-white shadow-xs hover:brightness-105'
+              : transcribing
+                ? 'bg-[#0F5FA8] text-white shadow-xs'
+                : 'bg-gradient-to-r from-[#0878D1] to-[#1A68C4] text-white shadow-xs hover:brightness-105'
           }`}
         >
           <span className="w-5 h-5 rounded-full bg-white/20 flex items-center justify-center shrink-0">
-            {listening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+            {transcribing ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : listening ? (
+              <MicOff className="w-3.5 h-3.5" />
+            ) : (
+              <Mic className="w-3.5 h-3.5" />
+            )}
           </span>
           <span className="truncate">
-            {listening
-              ? lang === 'ta'
-                ? 'கேட்கிறது... பேசுங்கள்'
-                : 'Listening... Speak now'
-              : compact
+            {transcribing
+              ? modelProgress !== null
                 ? lang === 'ta'
-                  ? 'குரல் வசூல்'
-                  : 'Voice Fill'
+                  ? `குரல் மாதிரி ஏற்றுகிறது... ${modelProgress}%`
+                  : `Loading voice model... ${modelProgress}%`
                 : lang === 'ta'
-                  ? 'குரல் வசூல் ("முருகன் 500")'
-                  : 'Voice Collect ("Murugan 500 cash")'}
+                  ? 'குரல் படிக்கிறது...'
+                  : 'Understanding speech...'
+              : listening
+                ? activeEngine === 'local'
+                  ? lang === 'ta'
+                    ? 'கேட்கிறது... நிறுத்த தட்டவும்'
+                    : 'Listening... Tap to stop'
+                  : lang === 'ta'
+                    ? 'கேட்கிறது... பேசுங்கள்'
+                    : 'Listening... Speak now'
+                : compact
+                  ? lang === 'ta'
+                    ? 'குரல் வசூல்'
+                    : 'Voice Fill'
+                  : lang === 'ta'
+                    ? 'குரல் வசூல் ("முருகன் 500")'
+                    : 'Voice Collect ("Murugan 500 cash")'}
           </span>
         </button>
 
@@ -304,26 +441,36 @@ export const VoiceCollectButton = ({
         </form>
       )}
 
-      {transcript && (
+      {transcript && !showFallback && (
         <div className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-[#D5E9FA] dark:border-slate-700 text-[11px] flex items-center gap-2">
           <Volume2 className="w-3.5 h-3.5 text-[#0878D1] shrink-0" />
-          <span className="font-semibold text-[#183653] dark:text-slate-200 truncate">“{transcript}”</span>
+          <span className="font-semibold text-[#183653] dark:text-slate-200 break-words">“{transcript}”</span>
         </div>
       )}
 
       {parsedPreview && (
         <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
           {parsedPreview.matchedLoan && (
-            <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-200 inline-flex items-center gap-1">
+            <button
+              type="button"
+              onClick={handleApplyPreview}
+              className="px-2 py-0.5 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 border border-emerald-200 inline-flex items-center gap-1 transition"
+              title="Tap to select borrower"
+            >
               <CheckCircle2 className="w-3 h-3" />
               {parsedPreview.matchedLoan.customerId?.name || parsedPreview.matchedLoan.customerName}
-            </span>
+            </button>
           )}
           {!parsedPreview.matchedLoan && parsedPreview.nameQuery && (
-            <span className="px-2 py-0.5 rounded-lg bg-sky-100 text-sky-800 border border-sky-200 inline-flex items-center gap-1">
+            <button
+              type="button"
+              onClick={handleApplyPreview}
+              className="px-2 py-0.5 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-800 border border-sky-200 inline-flex items-center gap-1 transition"
+              title="Tap to filter list"
+            >
               <Search className="w-3 h-3" />
               {parsedPreview.nameQuery}
-            </span>
+            </button>
           )}
           {parsedPreview.amount > 0 && (
             <span className="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800 border border-amber-200 inline-flex items-center gap-1">
@@ -341,15 +488,15 @@ export const VoiceCollectButton = ({
       )}
 
       {error && (
-        <div className="px-2.5 py-1.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 flex items-center justify-between gap-2 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <Info className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-            <span className="truncate">{error}</span>
+        <div className="px-2.5 py-1.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 flex items-start justify-between gap-2 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
+          <div className="flex items-start gap-1.5 min-w-0">
+            <Info className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+            <span className="leading-snug break-words">{error}</span>
           </div>
           <button
             type="button"
             onClick={() => setError('')}
-            className="text-amber-600 hover:text-amber-900 shrink-0"
+            className="text-amber-600 hover:text-amber-900 shrink-0 mt-0.5"
             aria-label="Dismiss voice note"
           >
             <X className="w-3 h-3" />
